@@ -144,6 +144,8 @@ export default function LeadDrawer({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // חיווי שיגור חוזר ליעדים — באנר קבוע בראש הכרטיס (הצלחה / ללא יעד / כשל).
+  const [forwardMsg, setForwardMsg] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [sched, setSched] = useState({
     type: "callback",
     dueAt: "",
@@ -411,18 +413,27 @@ export default function LeadDrawer({
   async function forwardAgain() {
     if (!confirm("לשגר את הליד שוב ליעדים החיצוניים (n2u / CRM) המשויכים לפרויקט שלו?")) return;
     setBusy(true);
-    setError("");
+    setForwardMsg(null);
     try {
       const r = await api<{ sent: number; results: { ok: boolean }[] }>(`/api/leads/${leadId}/forward`, {
         method: "POST",
       });
-      if (!r.results || r.results.length === 0) {
-        setError("אין יעד חיצוני מתאים לליד הזה. ודאו ששויך פרויקט עם יעד הזרמה מוגדר.");
+      const total = r.results?.length ?? 0;
+      if (total === 0) {
+        setForwardMsg({
+          kind: "warn",
+          text: "אין יעד חיצוני מתאים לליד הזה — ודאו שהוא משויך לפרויקט עם יעד הזרמה מוגדר (n2u / CRM).",
+        });
+      } else if (r.sent > 0) {
+        setForwardMsg({ kind: "ok", text: `הליד שוגר בהצלחה ל-${r.sent} מתוך ${total} יעדים (n2u / CRM).` });
       } else {
-        alert(`הליד שוגר ל-${r.sent} מתוך ${r.results.length} יעדים.`);
+        setForwardMsg({
+          kind: "err",
+          text: `השיגור נכשל בכל ${total} היעדים. בדקו ביומן השיגורים בהגדרות הפרויקט.`,
+        });
       }
     } catch (e: any) {
-      setError(e.message);
+      setForwardMsg({ kind: "err", text: e.message || "שגיאה בשיגור הליד." });
     } finally {
       setBusy(false);
     }
@@ -500,6 +511,30 @@ export default function LeadDrawer({
                 </button>
               </div>
             </div>
+
+            {forwardMsg ? (
+              <div
+                className={`mb-3 flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+                  forwardMsg.kind === "ok"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : forwardMsg.kind === "warn"
+                      ? "border-amber-200 bg-amber-50 text-amber-700"
+                      : "border-red-200 bg-red-50 text-red-600"
+                }`}
+              >
+                <span className="flex items-start gap-1.5">
+                  <span>{forwardMsg.kind === "ok" ? "✅" : forwardMsg.kind === "warn" ? "⚠️" : "❌"}</span>
+                  <span>{forwardMsg.text}</span>
+                </span>
+                <button
+                  onClick={() => setForwardMsg(null)}
+                  title="סגירה"
+                  className="shrink-0 text-xs opacity-60 hover:opacity-100"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
 
             {error ? (
               <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">{error}</div>
