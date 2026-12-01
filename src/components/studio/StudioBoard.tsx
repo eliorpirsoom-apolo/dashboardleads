@@ -1705,6 +1705,106 @@ function CompletedView({
   );
 }
 
+// מידות מוכנות לבריף. ה-SizePicker הוא רכיב מבוקר שעובד ישירות מול מחרוזת
+// ה-specs (מופרדת בפסיקים) — בלי שינוי במודל/API. מידה שאינה preset מוצגת
+// כתגית מותאמת נשלפת.
+const PRESET_SIZES: { v: string; hint?: string }[] = [
+  { v: "1080×1080", hint: "ריבוע" },
+  { v: "1080×1920", hint: "סטורי" },
+  { v: "1080×1350", hint: "אנכי" },
+  { v: "1200×628", hint: "פייסבוק" },
+  { v: "4.25" },
+];
+
+function SizePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [custom, setCustom] = useState("");
+  const selected = value.split(",").map((s) => s.trim()).filter(Boolean);
+  const presets = PRESET_SIZES.map((p) => p.v);
+  const has = (s: string) => selected.includes(s);
+  const commit = (arr: string[]) => onChange(arr.join(", "));
+  const toggle = (s: string) => commit(has(s) ? selected.filter((x) => x !== s) : [...selected, s]);
+  const allSelected = presets.every(has);
+  const toggleAll = () =>
+    commit(
+      allSelected
+        ? selected.filter((s) => !presets.includes(s))
+        : [...selected.filter((s) => !presets.includes(s)), ...presets]
+    );
+  const addCustom = () => {
+    const c = custom.trim();
+    if (c && !has(c)) commit([...selected, c]);
+    setCustom("");
+  };
+  const customChips = selected.filter((s) => !presets.includes(s));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1.5">
+        {PRESET_SIZES.map((p) => (
+          <button
+            key={p.v}
+            type="button"
+            onClick={() => toggle(p.v)}
+            className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+              has(p.v)
+                ? "border-[#3a5bd9] bg-[#3a5bd9]/10 font-medium text-[#3a5bd9]"
+                : "border-slate-300 text-slate-600 hover:border-slate-400"
+            }`}
+          >
+            {p.v}
+            {p.hint ? <span className="mr-1 text-slate-400">· {p.hint}</span> : null}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={toggleAll}
+          className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+            allSelected
+              ? "border-[#3a5bd9] bg-[#3a5bd9] text-white"
+              : "border-dashed border-slate-400 text-slate-600 hover:border-[#3a5bd9] hover:text-[#3a5bd9]"
+          }`}
+        >
+          {allSelected ? "נקה הכל" : "בחר הכל"}
+        </button>
+      </div>
+
+      {customChips.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {customChips.map((s) => (
+            <span
+              key={s}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#3a5bd9] bg-[#3a5bd9]/10 px-2.5 py-1 text-xs font-medium text-[#3a5bd9]"
+            >
+              {s}
+              <button type="button" onClick={() => toggle(s)} className="text-[#3a5bd9]/70 hover:text-red-600" title="הסרה">
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex gap-2">
+        <Input
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addCustom();
+            }
+          }}
+          placeholder="מידה מותאמת (למשל 1920×1080, A4, PDF להדפסה)…"
+          className="!text-xs"
+        />
+        <Button type="button" variant="ghost" size="sm" onClick={addCustom} disabled={!custom.trim()}>
+          הוסף
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function CreateBriefModal({
   clients,
   designers,
@@ -1846,10 +1946,10 @@ function CreateBriefModal({
             placeholder="כתבו את הבריף למעצב/ת — מטרה, מסר, סגנון, טקסטים, צבעים, מה חובה לכלול…"
           />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="מפרט טכני (מידות/פורמט)">
-            <Input value={form.specs} onChange={(e) => setForm({ ...form, specs: e.target.value })} placeholder="1080×1080, PDF להדפסה…" />
-          </Field>
+        <Field label="מידות / פורמט" hint="בחרו מידות מוכנות, לחצו ״בחר הכל״, או הוסיפו מידה משלכם.">
+          <SizePicker value={form.specs} onChange={(specs) => setForm((f) => ({ ...f, specs }))} />
+        </Field>
+        <div className="w-44">
           <Field label="עדיפות">
             <Select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
               {DESIGN_PRIORITIES.map((p) => (
