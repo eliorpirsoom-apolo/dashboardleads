@@ -53,6 +53,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
       assignments: {
         include: { user: { select: { id: true, name: true, email: true, active: true } } },
       },
+      brief: true,
     },
   });
 

@@ -1019,10 +1019,28 @@ model Project {
   leadWebhooks     LeadWebhook[]
   shootDays        ShootDay[]
   weeklyTasks      WeeklyTask[]
+  brief            ProjectBrief?
 
   @@unique([clientId, name])
   @@index([clientId])
   @@index([materialsReceived, materialsRequestedAt])
+}
+
+// בריף פרויקט — מתכנס אחרי ישיבת לקוח, גלוי לכל המשרד. קטעים מובנים
+// (רקע/יתרונות/חסרונות/קהל-יעד/הערות). רשומה אחת לכל פרויקט (1:1).
+model ProjectBrief {
+  id            String   @id @default(cuid())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId     String   @unique
+  overview      String? // רקע / על הפרויקט
+  advantages    String? // יתרונות
+  disadvantages String? // חסרונות / התנגדויות צפויות
+  audienceFocus String? // קהל יעד ומיקוד
+  notes         String? // הערות מהישיבה (מזבלה חופשית)
+  updatedById   String?
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------

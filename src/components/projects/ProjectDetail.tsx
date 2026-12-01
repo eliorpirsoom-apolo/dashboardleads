@@ -7,6 +7,7 @@ import { Button, Card, Chip, Field, Input, Select } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import Modal from "@/components/Modal";
 import { UploadModal } from "@/components/documents/DocumentsView";
+import { useCollapse, CollapseBtn } from "@/components/settings/Collapse";
 
 interface Unit {
   id: string;
@@ -40,6 +41,16 @@ interface RequestRow {
   unitType: { id: string; name: string } | null;
 }
 
+interface ProjectBriefData {
+  overview: string | null;
+  advantages: string | null;
+  disadvantages: string | null;
+  audienceFocus: string | null;
+  notes: string | null;
+  updatedByName: string | null;
+  updatedAt: string;
+}
+
 interface ProjectFull {
   id: string;
   name: string;
@@ -56,6 +67,7 @@ interface ProjectFull {
     isPrimary: boolean;
     user: { id: string; name: string; email: string; active: boolean };
   }[];
+  brief: ProjectBriefData | null;
 }
 
 interface InvEvent {
@@ -145,6 +157,9 @@ export default function ProjectDetail({
           </Button>
         </div>
       </div>
+
+      {/* בריף הפרויקט — מתכנס אחרי ישיבת לקוח, גלוי לכל המשרד */}
+      <ProjectBriefCard project={project} onSaved={load} />
 
       {/* Sales agents — לכל פרויקט המשתמש והלידים שלו */}
       <AgentsCard project={project} clientId={clientId} onChanged={load} />
@@ -485,6 +500,121 @@ export default function ProjectDetail({
 }
 
 // עריכת פרטי פרויקט + סטטוס (פעיל / הסתיים / ארכיון).
+// --- בריף הפרויקט (קטעים מובנים, גלוי לכל המשרד) ---------------------------
+const BRIEF_SECTIONS: {
+  key: "overview" | "advantages" | "disadvantages" | "audienceFocus" | "notes";
+  label: string;
+  emoji: string;
+  placeholder: string;
+}[] = [
+  { key: "overview", label: "רקע / על הפרויקט", emoji: "📋", placeholder: "מה הפרויקט, מיקום, יזם, מה יש בו…" },
+  { key: "advantages", label: "יתרונות", emoji: "✅", placeholder: "נקודות מכירה, מה חזק בפרויקט…" },
+  { key: "disadvantages", label: "חסרונות / התנגדויות", emoji: "⚠️", placeholder: "חסרונות וההתנגדויות הצפויות — ומה עונים עליהן…" },
+  { key: "audienceFocus", label: "קהל יעד ומיקוד", emoji: "🎯", placeholder: "על מי מתמקדים, מסרים מרכזיים…" },
+  { key: "notes", label: "הערות מהישיבה", emoji: "📝", placeholder: "כל מה שעלה בישיבה…" },
+];
+
+function ProjectBriefCard({ project, onSaved }: { project: ProjectFull; onSaved: () => void }) {
+  const [collapsed, toggleCollapse] = useCollapse(`project-brief-${project.id}`);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const b = project.brief;
+  const blank = { overview: "", advantages: "", disadvantages: "", audienceFocus: "", notes: "" };
+  const [draft, setDraft] = useState<typeof blank>(blank);
+
+  function startEdit() {
+    setDraft({
+      overview: b?.overview ?? "",
+      advantages: b?.advantages ?? "",
+      disadvantages: b?.disadvantages ?? "",
+      audienceFocus: b?.audienceFocus ?? "",
+      notes: b?.notes ?? "",
+    });
+    setError("");
+    setEditing(true);
+  }
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/projects/${project.id}/brief`, { method: "PUT", json: draft });
+      setEditing(false);
+      onSaved();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const hasContent = !!b && BRIEF_SECTIONS.some((s) => (b[s.key] ?? "").trim());
+
+  return (
+    <Card>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-bold text-slate-800">📑 בריף הפרויקט</h3>
+        {b?.updatedByName ? (
+          <span className="text-xs text-slate-400">עודכן ע״י {b.updatedByName} · {formatDate(b.updatedAt)}</span>
+        ) : null}
+        <div className="mr-auto flex items-center gap-1">
+          {!editing ? (
+            <Button variant="ghost" size="sm" onClick={startEdit}>
+              <Icon name="edit" className="h-3.5 w-3.5" />
+              {hasContent ? "עריכה" : "הוספת בריף"}
+            </Button>
+          ) : null}
+          <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+        </div>
+      </div>
+
+      {collapsed ? null : (
+        <>
+          {error ? <p className="mb-2 text-sm text-red-600">{error}</p> : null}
+          {editing ? (
+            <div className="flex flex-col gap-3">
+              {BRIEF_SECTIONS.map((s) => (
+                <div key={s.key}>
+                  <label className="mb-1 block text-sm font-medium text-slate-600">{s.emoji} {s.label}</label>
+                  <textarea
+                    value={draft[s.key]}
+                    onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })}
+                    rows={3}
+                    placeholder={s.placeholder}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-[#3a5bd9] focus:outline-none"
+                  />
+                </div>
+              ))}
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setEditing(false)} disabled={busy}>ביטול</Button>
+                <Button onClick={save} disabled={busy}>{busy ? "שומר…" : "שמירה"}</Button>
+              </div>
+            </div>
+          ) : !hasContent ? (
+            <p className="py-4 text-center text-sm text-slate-400">
+              אין עדיין בריף לפרויקט. אחרי ישיבת לקוח — לחצו ״הוספת בריף״ והזרימו לכאן את כל מה שסוכם.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {BRIEF_SECTIONS.map((s) => {
+                const val = (b?.[s.key] ?? "").trim();
+                if (!val) return null;
+                return (
+                  <div key={s.key}>
+                    <p className="mb-0.5 text-sm font-bold text-slate-700">{s.emoji} {s.label}</p>
+                    <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">{val}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function EditProjectModal({
   project,
   onClose,
