@@ -855,10 +855,21 @@ function CreateLeadModal({
     city: "",
     channel: "",
     campaignId: "",
+    projectId: "",
     consent: false,
   });
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // פרויקטים פעילים של הלקוח — בחירת פרויקט היא מה שמפעיל את ההזרמה ליעדים
+  // החיצוניים (ליד ידני בלי פרויקט לא יישלח ליעד שמוגדר לפרויקט ספציפי).
+  useEffect(() => {
+    if (!clientId) return;
+    api<{ projects: { id: string; name: string; status: string }[] }>(`/api/projects?clientId=${clientId}`)
+      .then((r) => setProjects(r.projects.filter((p) => p.status === "active")))
+      .catch(() => setProjects([]));
+  }, [clientId]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -867,7 +878,7 @@ function CreateLeadModal({
     try {
       await api("/api/leads", {
         method: "POST",
-        json: { clientId, ...form, campaignId: form.campaignId || null },
+        json: { clientId, ...form, campaignId: form.campaignId || null, projectId: form.projectId || null },
       });
       onCreated();
     } catch (e: any) {
@@ -910,6 +921,14 @@ function CreateLeadModal({
             <option value="">—</option>
             {campaigns.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="פרויקט" hint="בחרו פרויקט כדי שהליד יישלח ליעדים החיצוניים (n2u / CRM) המשויכים אליו.">
+          <Select value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+            <option value="">— ללא פרויקט —</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </Select>
         </Field>

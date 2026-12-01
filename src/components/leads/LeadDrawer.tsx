@@ -406,6 +406,28 @@ export default function LeadDrawer({
     onClose();
   }
 
+  // שיגור חוזר ליעדים החיצוניים — פועל על הפרויקט השמור של הליד. שימושי אחרי
+  // שיוך פרויקט בדיעבד (לידים שנוצרו בלי פרויקט ולכן לא שוגרו בזמן אמת).
+  async function forwardAgain() {
+    if (!confirm("לשגר את הליד שוב ליעדים החיצוניים (n2u / CRM) המשויכים לפרויקט שלו?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ sent: number; results: { ok: boolean }[] }>(`/api/leads/${leadId}/forward`, {
+        method: "POST",
+      });
+      if (!r.results || r.results.length === 0) {
+        setError("אין יעד חיצוני מתאים לליד הזה. ודאו ששויך פרויקט עם יעד הזרמה מוגדר.");
+      } else {
+        alert(`הליד שוגר ל-${r.sent} מתוך ${r.results.length} יעדים.`);
+      }
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const data = lead?.data ? JSON.parse(lead.data) : {};
   const val = (k: keyof FullLead) =>
     edit[k] !== undefined ? edit[k] : lead?.[k] ?? "";
@@ -446,6 +468,14 @@ export default function LeadDrawer({
                 </div>
               </div>
               <div className="flex gap-1">
+                <button
+                  onClick={forwardAgain}
+                  disabled={busy}
+                  title="שגר מחדש ליעדים החיצוניים (n2u / CRM)"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-[#3a5bd9]/10 hover:text-[#3a5bd9] disabled:opacity-50"
+                >
+                  <Icon name="upload" className="h-4 w-4" />
+                </button>
                 {!lead.archived ? (
                   <button
                     onClick={archive}
