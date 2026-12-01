@@ -5,8 +5,9 @@ import { handle, requireUser, scopeClientId, readJson, ApiError } from "@/lib/ap
 import { onLeadStatusChanged } from "@/lib/hooks";
 import { recordActivity } from "@/lib/leadActivity";
 import { allowedProjectIds, leadProjectWhere, projectAllowed } from "@/lib/projectScope";
-import { assertNotAgent } from "@/lib/permissions";
+import { assertNotAgent, isManager } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
+import { forwardLeadOutbound } from "@/lib/leadForward";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,7 +15,7 @@ export const maxDuration = 60;
 const BulkAction = z.object({
   clientId: z.string().optional(),
   ids: z.array(z.string().min(1)).min(1, "לא נבחרו לידים").max(200),
-  action: z.enum(["set_status", "assign", "archive", "restore", "set_project", "delete"]),
+  action: z.enum(["set_status", "assign", "archive", "restore", "set_project", "delete", "forward"]),
   statusId: z.string().optional(),
   assigneeId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
@@ -64,6 +65,22 @@ export const POST = handle(async (req) => {
     ).catch(() => {});
     await prisma.lead.deleteMany({ where: { id: { in: leads.map((l) => l.id) } } });
     return NextResponse.json({ ok: true, affected: leads.length, deleted: true });
+  }
+
+  if (body.action === "forward") {
+    // שיגור חוזר ליעדים החיצוניים (n2u / CRM) — שמור למנהל המשרד, כמו השיגור הבודד.
+    if (!isManager(user)) throw new ApiError(403, "שיגור ליעדים חיצוניים שמור למנהל המשרד");
+    if (leads.length > 100) throw new ApiError(400, "לשיגור חוזר — עד 100 לידים בכל פעם");
+    let okCount = 0; // נשלח בהצלחה לפחות ליעד אחד
+    let noTargetCount = 0; // אין יעד מתאים (לרוב: לא משויך לפרויקט עם יעד)
+    let failedCount = 0; // יש יעד אך כל המסירות נכשלו
+    for (const lead of leads) {
+      const r = await forwardLeadOutbound(lead.id); // לא זורק — מתעד ב-LeadForwardLog
+      if (r.results.length === 0) noTargetCount++;
+      else if (r.sent > 0) okCount++;
+      else failedCount++;
+    }
+    return NextResponse.json({ ok: true, affected: leads.length, okCount, noTargetCount, failedCount });
   }
 
   if (body.action === "set_status") {

@@ -260,10 +260,24 @@ export default function LeadsView({
     if (selected.size === 0) return;
     setBulkBusy(true);
     try {
-      await api("/api/leads/bulk", {
+      const res = await api<{
+        okCount?: number;
+        noTargetCount?: number;
+        failedCount?: number;
+      }>("/api/leads/bulk", {
         method: "POST",
         json: { clientId, ids: [...selected], action, ...extra },
       });
+      if (action === "forward") {
+        // סיכום השיגור החוזר — כמה נשלחו, כמה בלי יעד (צריך פרויקט), כמה נכשלו.
+        const ok = res?.okCount ?? 0;
+        const noTarget = res?.noTargetCount ?? 0;
+        const failed = res?.failedCount ?? 0;
+        const lines = [`שוגרו ${ok} לידים ליעדים החיצוניים (n2u / CRM).`];
+        if (noTarget) lines.push(`${noTarget} לידים לא שויכו לפרויקט עם יעד — שייכו אותם לפרויקט (שיוך לפרויקט למעלה) ונסו שוב.`);
+        if (failed) lines.push(`${failed} לידים נכשלו בשיגור — בדקו ביומן השיגורים בהגדרות הפרויקט.`);
+        alert(lines.join("\n"));
+      }
       if (
         action === "set_status" &&
         statuses.find((s) => s.id === extra.statusId)?.systemKind === "won"
@@ -486,6 +500,18 @@ export default function LeadsView({
               <option value="__none__">הסרה מפרויקט</option>
             </Select>
           ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy}
+            title="שיגור חוזר של הלידים הנבחרים ליעדים החיצוניים (n2u / CRM) של הפרויקט"
+            onClick={() =>
+              confirm(`לשגר ${selected.size} לידים ליעדים החיצוניים (n2u / CRM)?`) && bulk("forward")
+            }
+          >
+            <Icon name="upload" className="h-4 w-4" />
+            שגר מחדש ליעדים
+          </Button>
           {showArchived ? (
             <Button variant="ghost" size="sm" disabled={bulkBusy} onClick={() => bulk("restore")}>
               שחזור מהארכיון
