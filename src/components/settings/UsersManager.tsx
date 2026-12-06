@@ -222,9 +222,9 @@ function WhatsappAlertModal({
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <Field
           label="מספר וואטסאפ 📲"
-          hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. השאירו ריק לביטול ההתראות."
+          hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. אפשר כמה מספרים מופרדים בפסיק (יישלח לכולם). השאירו ריק לביטול ההתראות."
         >
-          <Input dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0501234567" />
+          <Input dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0501234567, 0527654321" />
         </Field>
         <div className="mt-2 flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>ביטול</Button>
@@ -299,13 +299,13 @@ function CreateUserModal({
         {form.isAgent ? (
           <Field
             label="וואטסאפ להתראות לידים 📲"
-            hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. ריק = ללא התראות."
+            hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. אפשר כמה מספרים מופרדים בפסיק. ריק = ללא התראות."
           >
             <Input
               dir="ltr"
               value={form.whatsappPhone}
               onChange={(e) => setForm({ ...form, whatsappPhone: e.target.value })}
-              placeholder="0501234567"
+              placeholder="0501234567, 0527654321"
             />
           </Field>
         ) : null}

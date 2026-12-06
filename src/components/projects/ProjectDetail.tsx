@@ -1215,8 +1215,8 @@ function AgentsCard({
             <Field label="אימייל">
               <Input dir="ltr" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
             </Field>
-            <Field label="וואטסאפ להתראות לידים 📲" hint="כל ליד חדש בפרויקט יישלח לוואטסאפ הזה">
-              <Input dir="ltr" value={newWhatsapp} onChange={(e) => setNewWhatsapp(e.target.value)} placeholder="0501234567" />
+            <Field label="וואטסאפ להתראות לידים 📲" hint="כל ליד חדש בפרויקט יישלח לוואטסאפ הזה. אפשר כמה מספרים מופרדים בפסיק.">
+              <Input dir="ltr" value={newWhatsapp} onChange={(e) => setNewWhatsapp(e.target.value)} placeholder="0501234567, 0527654321" />
             </Field>
             <Field label="סיסמה" hint="ריק = כניסה עם Google בלבד">
               <Input dir="ltr" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />

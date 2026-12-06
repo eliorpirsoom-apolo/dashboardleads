@@ -7,7 +7,8 @@ import { sendMessage, whatsappConfigured } from "@/lib/messaging";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const TestWa = z.object({ to: z.string().min(9, "מספר לא תקין").max(20) });
+// to עשוי להכיל כמה מספרים מופרדים בפסיק (sendMessage מפצל ושולח לכל אחד).
+const TestWa = z.object({ to: z.string().min(9, "מספר לא תקין").max(100) });
 
 // POST /api/integrations/whatsapp/test — שליחת וואטסאפ בדיקה. מנהל בלבד.
 export const POST = handle(async (req) => {

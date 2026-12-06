@@ -15,7 +15,7 @@ const CreateUser = z.object({
   password: z.string().min(6, "סיסמה קצרה מדי (מינימום 6)").optional().or(z.literal("")),
   isAgent: z.boolean().default(false),
   phone: z.string().max(30).optional().nullable(),
-  whatsappPhone: z.string().max(30).optional().nullable(), // וואטסאפ להתראות לידים (משווק)
+  whatsappPhone: z.string().max(100).optional().nullable(), // וואטסאפ להתראות לידים (משווק) — אפשר כמה מספרים מופרדים בפסיק
 });
 
 // POST /api/clients/[id]/users — provision a client user (or sales agent).

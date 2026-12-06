@@ -228,9 +228,9 @@ function MarketerModal({
 
         <Field
           label="וואטסאפ להתראות לידים 📲"
-          hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. ריק = ללא התראות. נפרד מהטלפון — מספרי מענה וירטואליים לא מקבלים וואטסאפ."
+          hint="כל ליד חדש שישויך למשווק יישלח לוואטסאפ הזה. אפשר כמה מספרים מופרדים בפסיק. ריק = ללא התראות. נפרד מהטלפון — מספרי מענה וירטואליים לא מקבלים וואטסאפ."
         >
-          <Input dir="ltr" value={whatsappPhone} onChange={(e) => setWhatsappPhone(e.target.value)} placeholder="0501234567" />
+          <Input dir="ltr" value={whatsappPhone} onChange={(e) => setWhatsappPhone(e.target.value)} placeholder="0501234567, 0527654321" />
         </Field>
 
         {mode === "edit" ? (

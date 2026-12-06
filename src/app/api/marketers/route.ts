@@ -40,7 +40,7 @@ const CreateMarketer = z.object({
   name: z.string().min(1, "חסר שם").max(120),
   email: z.string().email("אימייל לא תקין"),
   phone: z.string().max(30).optional().nullable(),
-  whatsappPhone: z.string().max(30).optional().nullable(),
+  whatsappPhone: z.string().max(100).optional().nullable(), // אפשר כמה מספרים מופרדים בפסיק
   password: z.string().min(6, "סיסמה קצרה מדי (מינימום 6)").optional().or(z.literal("")),
   projectIds: z.array(z.string()).max(200).optional().default([]),
 });

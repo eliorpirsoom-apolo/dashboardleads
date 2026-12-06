@@ -1436,7 +1436,14 @@ function DeliveryBoard({
     const td = phoneDigits(to);
     if (leadEmail && to.toLowerCase() === leadEmail.toLowerCase()) return "לליד";
     if (td && leadPhone && td === phoneDigits(leadPhone)) return "לליד";
-    if (assignee && td && (td === phoneDigits(assignee.whatsappPhone) || td === phoneDigits(assignee.phone))) {
+    // וואטסאפ המשווק עשוי להכיל כמה מספרים (מופרדים בפסיק) — מתאימים לכל אחד מהם.
+    const waMatch =
+      !!td &&
+      (assignee?.whatsappPhone || "")
+        .split(/[,;\n]+/)
+        .map((p) => phoneDigits(p))
+        .some((p) => p && p === td);
+    if (assignee && td && (waMatch || td === phoneDigits(assignee.phone))) {
       return `למשווק · ${assignee.name}`;
     }
     if (to.endsWith("@g.us")) return "לקבוצת וואטסאפ";

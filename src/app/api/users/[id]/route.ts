@@ -16,7 +16,7 @@ const UpdateUser = z.object({
   isStudioApprover: z.boolean().optional(), // מקבל/ת התראת אישור תוצרי סטודיו
   adminRole: z.enum(["manager", "staff"]).optional(),
   phone: z.string().max(30).nullable().optional(),
-  whatsappPhone: z.string().max(30).nullable().optional(), // וואטסאפ להתראות לידים (משווקים)
+  whatsappPhone: z.string().max(100).nullable().optional(), // וואטסאפ להתראות לידים (משווקים) — אפשר כמה מספרים מופרדים בפסיק
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   active: z.boolean().optional(),
   moduleAccess: z.array(z.string().max(40)).max(50).nullable().optional(), // הרשאות מודולים לעובד

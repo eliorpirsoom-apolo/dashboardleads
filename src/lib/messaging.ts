@@ -167,10 +167,37 @@ async function sendWhatsappMedia(
 
 // --- The single entry point ---------------------------------------------------
 
+// פיצול יעד וואטסאפ לכמה מספרים (מופרדים בפסיק / נקודה-פסיק / שורה) — למשל
+// וואטסאפ המשווק עם טלפון נוסף. לא מפצל לפי רווח או מקף, כדי לא לשבור מספר בודד
+// שנכתב עם רווחים/מקפים (למשל "050-913-0160").
+function splitWhatsappRecipients(to: string): string[] {
+  return (to || "")
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export async function sendMessage(msg: OutgoingMessage): Promise<{
   id: string;
   status: "sent" | "failed" | "skipped";
 }> {
+  // וואטסאפ לכמה נמענים: שולחים לכל מספר בנפרד (רשומת Message לכל אחד — נראה
+  // בלוח השליחות ונרשם סטטוס לכל נמען). סטטוס מצרפי: נשלח אם לפחות אחד הצליח.
+  if (msg.channel === "whatsapp") {
+    const parts = splitWhatsappRecipients(msg.to);
+    if (parts.length > 1) {
+      const results: { id: string; status: "sent" | "failed" | "skipped" }[] = [];
+      for (const to of parts) results.push(await sendMessage({ ...msg, to }));
+      const status = results.some((r) => r.status === "sent")
+        ? ("sent" as const)
+        : results.some((r) => r.status === "failed")
+          ? ("failed" as const)
+          : ("skipped" as const);
+      return { id: results[0].id, status };
+    }
+    if (parts.length === 1 && parts[0] !== msg.to) msg = { ...msg, to: parts[0] };
+  }
+
   const record = await prisma.message.create({
     data: {
       channel: msg.channel,
