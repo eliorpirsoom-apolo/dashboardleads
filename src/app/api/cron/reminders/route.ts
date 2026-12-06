@@ -13,6 +13,7 @@ import { runLeadSlaChecks } from "@/lib/leadSla";
 import { runShootReminders } from "@/lib/shootsReminders";
 import { processBillingAlerts } from "@/lib/billingAlerts";
 import { touchCronHeartbeat, watchdogHealthCron } from "@/lib/health";
+import { runProjectReports } from "@/lib/projectReport";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -275,6 +276,14 @@ export async function GET(req: Request) {
     console.error("[wa-broadcast]", err);
   }
 
+  // 📊 דוחות תקופתיים לפרויקטים — סיכום יומי/שבועי בוואטסאפ לנמען שנבחר.
+  let projectReports: unknown = null;
+  try {
+    projectReports = await runProjectReports();
+  } catch (err) {
+    console.error("[project-reports]", err);
+  }
+
   // חותמים heartbeat רק בסוף — ריצה שנתקעה/קרסה באמצע לא תיראה "תקינה".
   await touchCronHeartbeat("reminders");
   return NextResponse.json({
@@ -291,5 +300,6 @@ export async function GET(req: Request) {
     agentDigests,
     billing,
     broadcast,
+    projectReports,
   });
 }

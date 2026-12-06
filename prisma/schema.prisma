@@ -1024,6 +1024,7 @@ model Project {
   shootDays        ShootDay[]
   weeklyTasks      WeeklyTask[]
   brief            ProjectBrief?
+  report           ProjectReport?
 
   @@unique([clientId, name])
   @@index([clientId])
@@ -1045,6 +1046,22 @@ model ProjectBrief {
   updatedByName String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+// דוח תקופתי לפרויקט — סיכום קצר בוואטסאפ (יומי/שבועי) לנמען נבחר: לידים
+// חדשים, פגישות (מעבר לסטטוס שנבחר), חוזים (מעבר לסטטוס זכייה), והוצאה חודשית.
+model ProjectReport {
+  id              String   @id @default(cuid())
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId       String   @unique
+  frequency       String   @default("off") // "off" | "daily" | "weekly"
+  recipient       String? // מספר אישי (05x) או chatId של קבוצה (…@g.us)
+  meetingStatusId String? // איזה סטטוס ליד נספר כ"פגישה"
+  sendHour        Int      @default(8) // שעה (שעון ישראל) לשליחה
+  weekday         Int      @default(0) // שבועי בלבד: 0=ראשון .. 6=שבת
+  lastSentOn      String? // YYYY-MM-DD (ישראל) — מניעת כפילות
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------

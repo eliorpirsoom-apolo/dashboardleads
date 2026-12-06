@@ -161,6 +161,9 @@ export default function ProjectDetail({
       {/* בריף הפרויקט — מתכנס אחרי ישיבת לקוח, גלוי לכל המשרד */}
       <ProjectBriefCard project={project} onSaved={load} />
 
+      {/* דוח תקופתי — סיכום יומי/שבועי בוואטסאפ (לידים/פגישות/חוזים/תקציב) */}
+      <ProjectReportCard projectId={project.id} />
+
       {/* Sales agents — לכל פרויקט המשתמש והלידים שלו */}
       <AgentsCard project={project} clientId={clientId} onChanged={load} />
 
@@ -513,6 +516,241 @@ const BRIEF_SECTIONS: {
   { key: "audienceFocus", label: "קהל יעד ומיקוד", emoji: "🎯", placeholder: "על מי מתמקדים, מסרים מרכזיים…" },
   { key: "notes", label: "הערות מהישיבה", emoji: "📝", placeholder: "כל מה שעלה בישיבה…" },
 ];
+
+// ---------------------------------------------------------------------------
+// דוח תקופתי לפרויקט — הגדרה פשוטה: תדירות (יומי/שבועי), נמען (מספר אישי או
+// קבוצת וואטסאפ), ואיזה סטטוס נספר כ"פגישה". המדדים נשלחים אוטומטית בוואטסאפ.
+// ---------------------------------------------------------------------------
+interface ReportCfg {
+  frequency: "off" | "daily" | "weekly";
+  recipient: string | null;
+  meetingStatusId: string | null;
+  sendHour: number;
+  weekday: number;
+  lastSentOn: string | null;
+}
+const REPORT_WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+
+function ProjectReportCard({ projectId }: { projectId: string }) {
+  const [collapsed, toggleCollapse] = useCollapse(`project-report-${projectId}`);
+  const [cfg, setCfg] = useState<ReportCfg | null>(null);
+  const [statuses, setStatuses] = useState<{ id: string; name: string; systemKind: string }[]>([]);
+  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+  const [recipientMode, setRecipientMode] = useState<"personal" | "group">("personal");
+  const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<{ report: ReportCfg; statuses: typeof statuses; groups: typeof groups }>(
+        `/api/projects/${projectId}/report`
+      );
+      setCfg(d.report);
+      setStatuses(d.statuses);
+      setGroups(d.groups);
+      setRecipientMode((d.report.recipient || "").endsWith("@g.us") ? "group" : "personal");
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  }, [projectId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function upd(patch: Partial<ReportCfg>) {
+    setCfg((c) => (c ? { ...c, ...patch } : c));
+  }
+
+  async function save() {
+    if (!cfg) return;
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      await api(`/api/projects/${projectId}/report`, {
+        method: "PATCH",
+        json: {
+          frequency: cfg.frequency,
+          recipient: cfg.recipient,
+          meetingStatusId: cfg.meetingStatusId,
+          sendHour: cfg.sendHour,
+          weekday: cfg.weekday,
+        },
+      });
+      setMsg("נשמר ✓");
+      load();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendNow() {
+    setTestBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const r = await api<{ ok: boolean; sent?: boolean; reason?: string }>(
+        `/api/projects/${projectId}/report`,
+        { method: "POST" }
+      );
+      if (!r.ok) setErr(r.reason || "לא נשלח");
+      else setMsg(r.sent ? "דוח בדיקה נשלח ✓" : "הדוח חושב אך השליחה נכשלה — בדקו את הנמען");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
+  const on = cfg != null && cfg.frequency !== "off";
+
+  return (
+    <Card>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-slate-800">📊 דוח תקופתי בוואטסאפ</h3>
+        <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+      </div>
+      {collapsed ? null : !cfg ? (
+        <p className="text-xs text-slate-400">טוען…</p>
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-slate-500">
+            סיכום קצר של הפרויקט — לידים חדשים, פגישות שנסגרו, חוזים שנחתמו והוצאת החודש — נשלח
+            אוטומטית בוואטסאפ, יומי או שבועי.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-36">
+              <Field label="תדירות">
+                <Select
+                  value={cfg.frequency}
+                  onChange={(e) => upd({ frequency: e.target.value as ReportCfg["frequency"] })}
+                >
+                  <option value="off">כבוי</option>
+                  <option value="daily">יומי</option>
+                  <option value="weekly">שבועי</option>
+                </Select>
+              </Field>
+            </div>
+            {on ? (
+              <>
+                <div className="w-28">
+                  <Field label="שעת שליחה">
+                    <Select value={String(cfg.sendHour)} onChange={(e) => upd({ sendHour: Number(e.target.value) })}>
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, "0")}:00
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+                {cfg.frequency === "weekly" ? (
+                  <div className="w-32">
+                    <Field label="יום בשבוע">
+                      <Select value={String(cfg.weekday)} onChange={(e) => upd({ weekday: Number(e.target.value) })}>
+                        {REPORT_WEEKDAYS.map((d, i) => (
+                          <option key={i} value={i}>
+                            {d}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          {on ? (
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <div className="w-36">
+                <Field label="סוג נמען">
+                  <Select
+                    value={recipientMode}
+                    onChange={(e) => {
+                      setRecipientMode(e.target.value as "personal" | "group");
+                      upd({ recipient: "" });
+                    }}
+                  >
+                    <option value="personal">מספר אישי</option>
+                    <option value="group">קבוצת וואטסאפ</option>
+                  </Select>
+                </Field>
+              </div>
+              {recipientMode === "personal" ? (
+                <div className="w-48">
+                  <Field label="מספר וואטסאפ">
+                    <Input
+                      dir="ltr"
+                      value={cfg.recipient ?? ""}
+                      onChange={(e) => upd({ recipient: e.target.value })}
+                      placeholder="0501234567"
+                    />
+                  </Field>
+                </div>
+              ) : (
+                <div className="w-64">
+                  <Field label="קבוצה">
+                    <Select value={cfg.recipient ?? ""} onChange={(e) => upd({ recipient: e.target.value })}>
+                      <option value="">— בחרו קבוצה —</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  {groups.length === 0 ? (
+                    <p className="mt-1 text-[11px] text-amber-600">לא נמצאו קבוצות (ודאו שהבוט חבר בקבוצה).</p>
+                  ) : null}
+                </div>
+              )}
+              <div className="w-52">
+                <Field label="סטטוס שמסמן פגישה">
+                  <Select
+                    value={cfg.meetingStatusId ?? ""}
+                    onChange={(e) => upd({ meetingStatusId: e.target.value || null })}
+                  >
+                    <option value="">— ללא (לא ייספר) —</option>
+                    {statuses.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={save}>
+              {busy ? "שומר…" : "שמירה"}
+            </Button>
+            {on ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={testBusy || !cfg.recipient}
+                onClick={sendNow}
+                title="שליחת דוח בדיקה עכשיו לנמען שהוגדר"
+              >
+                <Icon name="whatsapp" className="h-4 w-4" />
+                {testBusy ? "שולח…" : "שלח עכשיו לבדיקה"}
+              </Button>
+            ) : null}
+            {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
+            {err ? <span className="text-xs text-red-600">{err}</span> : null}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
 
 function ProjectBriefCard({ project, onSaved }: { project: ProjectFull; onSaved: () => void }) {
   const [collapsed, toggleCollapse] = useCollapse(`project-brief-${project.id}`);
