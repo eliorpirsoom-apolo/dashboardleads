@@ -1210,10 +1210,12 @@ export default function LeadDrawer({
 
             {/* לוח שליחות — מה נשלח מהליד (וואטסאפ/SMS/מייל), למי ובאיזה סטטוס */}
             <DeliveryBoard
+              leadId={lead.id}
               messages={lead.messages || []}
               leadPhone={lead.phone}
               leadEmail={lead.email}
               assignee={lead.assignee}
+              onResent={load}
             />
 
             {/* ציר פעילות (ההערות עברו למעלה, מתחת לפרטי הליד) */}
@@ -1421,16 +1423,39 @@ function phoneDigits(s?: string | null): string {
   return (s ?? "").replace(/\D/g, "").replace(/^972/, "0");
 }
 function DeliveryBoard({
+  leadId,
   messages,
   leadPhone,
   leadEmail,
   assignee,
+  onResent,
 }: {
+  leadId: string;
   messages: FullLead["messages"];
   leadPhone: string | null;
   leadEmail: string | null;
   assignee: FullLead["assignee"];
+  onResent?: () => void;
 }) {
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const hasMarketerWa = Boolean(assignee?.whatsappPhone);
+
+  async function resendToMarketer() {
+    setResending(true);
+    setResendMsg(null);
+    try {
+      const r = await api<{ marketer?: string }>(`/api/leads/${leadId}/notify-marketer`, {
+        method: "POST",
+      });
+      setResendMsg({ kind: "ok", text: `נשלח שוב למשווק${r.marketer ? ` · ${r.marketer}` : ""} ✓` });
+      onResent?.();
+    } catch (e: any) {
+      setResendMsg({ kind: "err", text: e.message || "שגיאה בשליחה למשווק" });
+    } finally {
+      setResending(false);
+    }
+  }
   const recipient = (m: FullLead["messages"][number]) => {
     const to = m.to ?? "";
     const td = phoneDigits(to);
@@ -1463,7 +1488,28 @@ function DeliveryBoard({
     new Date(iso).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   return (
     <section className="mt-6">
-      <h3 className="mb-2 text-sm font-bold text-slate-600">📡 לוח שליחות</h3>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-slate-600">📡 לוח שליחות</h3>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={resending || !hasMarketerWa}
+          title={
+            hasMarketerWa
+              ? "שליחה חוזרת של התראת הליד לוואטסאפ המשווק המשויך"
+              : "למשווק המשויך אין מספר וואטסאפ להתראות (או שאין משווק משויך)"
+          }
+          onClick={resendToMarketer}
+        >
+          <Icon name="whatsapp" className="h-3.5 w-3.5" />
+          {resending ? "שולח…" : "שלח שוב למשווק"}
+        </Button>
+      </div>
+      {resendMsg ? (
+        <p className={`mb-2 text-xs ${resendMsg.kind === "ok" ? "text-emerald-600" : "text-red-600"}`}>
+          {resendMsg.text}
+        </p>
+      ) : null}
       <div className="mb-2 flex flex-wrap gap-2">
         {summary.map((s) => (
           <span
