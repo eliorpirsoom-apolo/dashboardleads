@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { handle } from "@/lib/api";
 import { requireManager } from "@/lib/permissions";
-import { runHealthCheck } from "@/lib/health";
+import { runHealthCheck, touchCronHeartbeat } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 // GET /api/admin-ops/health — מצב הבריאות למנהל: ריצה אחרונה + תקלות פתוחות
 // + היסטוריה + דופק קרונים.
@@ -34,9 +34,12 @@ export const GET = handle(async () => {
   });
 });
 
-// POST — הרצת בדיקה מלאה עכשיו (מנהל בלבד).
+// POST — הרצת בדיקה מלאה עכשיו (מנהל בלבד). ריצה מוצלחת חותמת גם את דופק
+// "health" — כך שהרצה ידנית מאשררת ל-watchdog שהניטור חי (ומנקה את התראת
+// "קרון הבריאות לא רץ" תוך 5 דק׳, בלי צורך ב-CRON_SECRET).
 export const POST = handle(async () => {
   await requireManager();
   const result = await runHealthCheck();
+  await touchCronHeartbeat("health");
   return NextResponse.json(result);
 });

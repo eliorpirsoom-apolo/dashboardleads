@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { runHealthCheck, touchCronHeartbeat } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// הבדיקה המלאה אורכת ~45ש׳ (בדיקות ההתאמה מול מטא לבדן ~30ש׳), וכל האטה
+// בתלות חיצונית (למשל Green API בזמן תקלה) דחפה אותה מעבר ל-60ש׳ → Vercel הרג
+// את הריצה לפני חתימת הדופק, וה-watchdog התריע "קרון הבריאות לא רץ". תקציב
+// רחב (Pro עד 300ש׳) נותן מרווח כך שהריצה תמיד מסתיימת וחותמת דופק.
+export const maxDuration = 300;
 
 // בדיקת בריאות מלאה — פעמיים ביום (vercel.json). תקלות → וואטסאפ + מייל.
 
