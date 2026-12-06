@@ -52,8 +52,24 @@ const GLOBAL_LABELS: Record<string, { label: string; hint: string }> = {
   receipts_token: { label: "טוקן קבלות", hint: "לסקריפט העלאת הקבלות מהמשרד" },
 };
 
+interface WaSub {
+  expiresOn: string | null;
+  daysLeft: number | null;
+}
+
+// תצוגת חיווי תפוגת מנוי Green API: טקסט + צבע לפי ימים שנותרו.
+function waSubView(sub: WaSub): { text: string; color: string } {
+  if (!sub.expiresOn || sub.daysLeft === null) return { text: "מנוי: טרם הוגדר תאריך", color: "#94a3b8" };
+  const d = sub.daysLeft;
+  const unit = Math.abs(d) === 1 ? "יום" : "ימים";
+  if (d < 0) return { text: `מנוי פג לפני ${-d} ${unit}`, color: "#ef4444" };
+  if (d <= 14) return { text: `מנוי: ${d} ${unit} לסיום`, color: "#f59e0b" };
+  return { text: `מנוי: ${d} ${unit} לסיום`, color: "#10b981" };
+}
+
 export default function AdminSettingsView() {
   const [globals, setGlobals] = useState<Record<string, boolean>>({});
+  const [waSub, setWaSub] = useState<WaSub | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [editUser, setEditUser] = useState<AdminUser | null>(null);
@@ -64,12 +80,14 @@ export default function AdminSettingsView() {
 
   const load = useCallback(async () => {
     try {
-      const [i, u] = await Promise.all([
+      const [i, u, s] = await Promise.all([
         api<{ globals: Record<string, boolean> }>("/api/integrations"),
         api<{ users: AdminUser[] }>("/api/admin-users"),
+        api<WaSub>("/api/admin-ops/wa-subscription").catch(() => null),
       ]);
       setGlobals(i.globals);
       setUsers(u.users);
+      setWaSub(s);
     } catch (e: any) {
       setError(e.message);
     }
@@ -104,6 +122,16 @@ export default function AdminSettingsView() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-slate-700">{meta.label}</p>
                 <p className="truncate text-[11px] text-slate-500">{meta.hint}</p>
+                {key === "whatsapp" && waSub
+                  ? (() => {
+                      const v = waSubView(waSub);
+                      return (
+                        <p className="mt-0.5 text-[11px] font-medium" style={{ color: v.color }}>
+                          ⏳ {v.text}
+                        </p>
+                      );
+                    })()
+                  : null}
               </div>
               <Chip color={globals[key] ? "#34d399" : "#64748b"}>
                 {globals[key] ? "מחובר" : "לא מחובר"}
@@ -181,7 +209,7 @@ export default function AdminSettingsView() {
         </div>
         {cWa ? null : (
           <div className="flex flex-col gap-3">
-            <WhatsAppCard />
+            <WhatsAppCard onSubChanged={load} />
             <LeadChatCard />
             <WhatsappBroadcastCard />
             <TaskAgentCard />
@@ -372,19 +400,48 @@ function SmsCard() {
   );
 }
 
-// חיבור וואטסאפ (Green API) — בדיקת שליחה חיה.
-function WhatsAppCard() {
+// חיבור וואטסאפ (Green API) — בדיקת שליחה חיה + תוקף המנוי.
+function WhatsAppCard({ onSubChanged }: { onSubChanged?: () => void }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string>("");
   const [collapsed, toggle] = useCollapse("wa-main");
+  // תוקף מנוי Green API — המשרד מעדכן בכל חידוש; המערכת מתריעה 14 יום לפני הסיום.
+  const [expiresOn, setExpiresOn] = useState<string>("");
+  const [daysLeft, setDaysLeft] = useState<number | null>(null);
+  const [subBusy, setSubBusy] = useState(false);
+  const [subMsg, setSubMsg] = useState("");
 
   useEffect(() => {
     api<{ configured: boolean }>("/api/integrations/whatsapp/test")
       .then((d) => setConfigured(d.configured))
       .catch(() => setConfigured(false));
+    api<{ expiresOn: string | null; daysLeft: number | null }>("/api/admin-ops/wa-subscription")
+      .then((d) => {
+        setExpiresOn(d.expiresOn ?? "");
+        setDaysLeft(d.daysLeft);
+      })
+      .catch(() => {});
   }, []);
+
+  async function saveSub() {
+    setSubBusy(true);
+    setSubMsg("");
+    try {
+      const r = await api<{ expiresOn: string | null; daysLeft: number | null }>(
+        "/api/admin-ops/wa-subscription",
+        { method: "PATCH", json: { expiresOn: expiresOn || null } }
+      );
+      setDaysLeft(r.daysLeft);
+      setSubMsg("נשמר ✓");
+      onSubChanged?.();
+    } catch (e: any) {
+      setSubMsg("שגיאה: " + e.message);
+    } finally {
+      setSubBusy(false);
+    }
+  }
 
   async function sendTest() {
     setBusy(true);
@@ -435,6 +492,36 @@ function WhatsAppCard() {
         </Button>
       </div>
       {result ? <p className="mt-2 text-xs text-slate-400">{result}</p> : null}
+
+      {/* תוקף מנוי Green API — עדכון בכל חידוש + התראה יזומה 14 יום לפני הסיום */}
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <p className="mb-1 text-xs font-bold text-slate-700">תוקף מנוי Green API</p>
+        <p className="mb-2 text-[11px] text-slate-500">
+          עדכנו כאן את תאריך סיום המנוי בכל חידוש — המערכת תתריע בוואטסאפ ובמייל 14 יום לפני הסיום,
+          ותזכיר כל יום עד שתחדשו.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-44">
+            <Field label="תאריך סיום המנוי">
+              <Input type="date" dir="ltr" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
+            </Field>
+          </div>
+          <Button size="sm" variant="ghost" disabled={subBusy} onClick={saveSub}>
+            {subBusy ? "שומר…" : "שמירה"}
+          </Button>
+          {daysLeft !== null ? (
+            <span
+              className="text-xs font-medium"
+              style={{ color: daysLeft < 0 ? "#ef4444" : daysLeft <= 14 ? "#f59e0b" : "#10b981" }}
+            >
+              {daysLeft < 0
+                ? `פג לפני ${-daysLeft} ${Math.abs(daysLeft) === 1 ? "יום" : "ימים"}`
+                : `${daysLeft} ${daysLeft === 1 ? "יום" : "ימים"} לסיום`}
+            </span>
+          ) : null}
+          {subMsg ? <span className="text-xs text-slate-400">{subMsg}</span> : null}
+        </div>
+      </div>
       </>
       )}
     </Card>

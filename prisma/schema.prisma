@@ -668,6 +668,10 @@ model AiAgentConfig {
   broadcastDays     String  @default("0,1,2,3,4") // ימי שבוע (0=ראשון .. 6=שבת)
   broadcastExcludeGroups String? // JSON: chatIds של קבוצות שהוחרגו מהבוט (ריק = כל הקבוצות)
 
+  // תאריך תפוגת מנוי Green API (YYYY-MM-DD, שעון ישראל) — להתראה יזומה בבריאות
+  // המערכת 14 יום לפני הסיום. המשרד מעדכן ידנית בכל חידוש (הגדרות → וואטסאפ).
+  greenApiExpiresOn String?
+
   // שיחות וואטסאפ עם לידים (צ'אט מכרטיס הליד) — מתג ראשי ברמת המשרד.
   leadChatEnabled Boolean @default(false)
 

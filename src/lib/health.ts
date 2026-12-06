@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { sendMessage, emailConfigured, smsConfigured } from "./messaging";
 import { whatsappConfigured } from "./whatsapp";
+import { greenApiDaysLeft, GREENAPI_SUB_WARN_DAYS } from "./greenApiSub";
 import { r2Configured, putObject, getObject, deleteObject } from "./storage";
 import crypto from "crypto";
 
@@ -166,6 +167,28 @@ async function checkGreenApi(): Promise<Omit<HealthResult, "key" | "label" | "ms
   if (!res.ok) return { status: "fail", detail: `Green API HTTP ${res.status}` };
   if (data.stateInstance !== "authorized") {
     return { status: "fail", detail: `מופע וואטסאפ במצב "${data.stateInstance}" — נדרש סריקת QR/חיבור מחדש` };
+  }
+  return { status: "ok" };
+}
+
+// תפוגת מנוי Green API — התראה יזומה לפני שהמנוי נגמר (המשרד מזין את התאריך
+// ידנית בהגדרות בכל חידוש). ⚠️ מ-14 יום לפני, ❌ אם כבר פג. אין תאריך = שקט
+// (החיווי בהגדרות מזכיר להזין), כדי לא להתריע ללא צורך.
+async function checkGreenApiSub(): Promise<Omit<HealthResult, "key" | "label" | "ms">> {
+  if (!whatsappConfigured()) return { status: "ok" };
+  const cfg = await prisma.aiAgentConfig.findUnique({
+    where: { key: "task-capture" },
+    select: { greenApiExpiresOn: true },
+  });
+  const exp = cfg?.greenApiExpiresOn ?? null;
+  if (!exp) return { status: "ok" };
+  const days = greenApiDaysLeft(exp);
+  if (days === null) return { status: "ok" };
+  if (days < 0) {
+    return { status: "fail", detail: `מנוי Green API פג (${exp}) — חדשו בקונסולה ועדכנו את התאריך בהגדרות` };
+  }
+  if (days <= GREENAPI_SUB_WARN_DAYS) {
+    return { status: "warn", detail: `מנוי Green API מסתיים בעוד ${days} ימים (${exp}) — מומלץ לחדש מראש` };
   }
   return { status: "ok" };
 }
@@ -412,6 +435,7 @@ export async function runHealthCheck(): Promise<{
   ]);
   results.push(db, site, greenapi, email, sms, openai, r2, transcription, intake);
   results.push(await run("studio-gcal", "סנכרון יומן סטודיו", checkStudioGcal));
+  results.push(await run("greenapi-sub", "מנוי וואטסאפ (Green API)", checkGreenApiSub));
   results.push(checkEnv());
   results.push(...(await checkCrons()));
   results.push(...(await checkMetaPages()));
