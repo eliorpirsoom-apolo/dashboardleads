@@ -271,6 +271,8 @@ model Client {
   seoKeywords      SeoKeyword[]
   intakeLogs       IntakeLog[]
   adInsights       AdInsight[]
+  dailyAdSpend     DailyAdSpend[]
+  campaignMaps     CampaignProjectMap[]
   quotes           Quote[]
   engagements      Engagement[]
   ganttPlan        GanttPlan?
@@ -1025,6 +1027,8 @@ model Project {
   weeklyTasks      WeeklyTask[]
   brief            ProjectBrief?
   report           ProjectReport?
+  dailyAdSpend     DailyAdSpend[]
+  campaignMaps     CampaignProjectMap[]
 
   @@unique([clientId, name])
   @@index([clientId])
@@ -1504,6 +1508,52 @@ model AdInsight {
 
   @@unique([clientId, month, source, campaignName])
   @@index([clientId, month])
+}
+
+// ---------------------------------------------------------------------------
+// שלב 2 — הוצאת מדיה יומית לפי פרויקט (מטא/גוגל). המנוע המשותף: שורת הוצאה
+// יומית פר-קמפיין (DailyAdSpend) + מיפוי קמפיין→פרויקט (CampaignProjectMap)
+// שנלמד מהלידים ההיסטוריים או נקבע ידנית. ראו SPEC.md "תכנון שלב 2".
+// ---------------------------------------------------------------------------
+
+// הוצאה יומית פר-קמפיין, מנורמלת לפרויקט (projectId=null = טרם שויך).
+model DailyAdSpend {
+  id           String   @id @default(cuid())
+  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId     String
+  source       String // "meta" | "google"
+  date         String // "YYYY-MM-DD" (שעון ישראל)
+  campaignName String
+  externalId   String? // מזהה הקמפיין בפלטפורמה
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId    String?
+  spend        Float    @default(0)
+  impressions  Int      @default(0)
+  leads        Int      @default(0)
+  currency     String   @default("ILS")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([clientId, source, date, campaignName])
+  @@index([projectId, date])
+  @@index([clientId, date])
+}
+
+// מיפוי קמפיין→פרויקט. manual=true → נקבע ע"י אדם, הלומד לא ידרוס אותו.
+model CampaignProjectMap {
+  id           String   @id @default(cuid())
+  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId     String
+  source       String // "meta" | "google"
+  campaignName String
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId    String?
+  manual       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([clientId, source, campaignName])
+  @@index([clientId, projectId])
 }
 
 // ---------------------------------------------------------------------------
