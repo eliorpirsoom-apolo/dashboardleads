@@ -1057,6 +1057,7 @@ model ProjectReport {
   frequency       String   @default("off") // "off" | "daily" | "weekly"
   recipient       String? // מספר אישי (05x) או chatId של קבוצה (…@g.us)
   meetingStatusId String? // איזה סטטוס ליד נספר כ"פגישה"
+  offerStatusId   String? // איזה סטטוס ליד נספר כ"הצעת רכישה"
   sendHour        Int      @default(8) // שעה (שעון ישראל) לשליחה
   weekday         Int      @default(0) // שבועי בלבד: 0=ראשון .. 6=שבת
   lastSentOn      String? // YYYY-MM-DD (ישראל) — מניעת כפילות

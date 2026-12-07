@@ -33,7 +33,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
   ]);
   return NextResponse.json({
     report:
-      report ?? { frequency: "off", recipient: null, meetingStatusId: null, sendHour: 8, weekday: 0, lastSentOn: null },
+      report ?? { frequency: "off", recipient: null, meetingStatusId: null, offerStatusId: null, sendHour: 8, weekday: 0, lastSentOn: null },
     statuses,
     groups,
   });
@@ -43,6 +43,7 @@ const Body = z.object({
   frequency: z.enum(["off", "daily", "weekly"]).optional(),
   recipient: z.string().max(100).nullable().optional(),
   meetingStatusId: z.string().nullable().optional(),
+  offerStatusId: z.string().nullable().optional(),
   sendHour: z.number().int().min(0).max(23).optional(),
   weekday: z.number().int().min(0).max(6).optional(),
 });
@@ -56,6 +57,7 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   if (b.frequency !== undefined) data.frequency = b.frequency;
   if (b.recipient !== undefined) data.recipient = b.recipient?.trim() || null;
   if (b.meetingStatusId !== undefined) data.meetingStatusId = b.meetingStatusId || null;
+  if (b.offerStatusId !== undefined) data.offerStatusId = b.offerStatusId || null;
   if (b.sendHour !== undefined) data.sendHour = b.sendHour;
   if (b.weekday !== undefined) data.weekday = b.weekday;
   const report = await prisma.projectReport.upsert({

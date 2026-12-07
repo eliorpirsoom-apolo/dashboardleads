@@ -525,6 +525,7 @@ interface ReportCfg {
   frequency: "off" | "daily" | "weekly";
   recipient: string | null;
   meetingStatusId: string | null;
+  offerStatusId: string | null;
   sendHour: number;
   weekday: number;
   lastSentOn: string | null;
@@ -575,6 +576,7 @@ function ProjectReportCard({ projectId }: { projectId: string }) {
           frequency: cfg.frequency,
           recipient: cfg.recipient,
           meetingStatusId: cfg.meetingStatusId,
+          offerStatusId: cfg.offerStatusId,
           sendHour: cfg.sendHour,
           weekday: cfg.weekday,
         },
@@ -619,8 +621,8 @@ function ProjectReportCard({ projectId }: { projectId: string }) {
       ) : (
         <>
           <p className="mb-3 text-xs text-slate-500">
-            סיכום קצר של הפרויקט — לידים חדשים, פגישות שנסגרו, חוזים שנחתמו והוצאת החודש — נשלח
-            אוטומטית בוואטסאפ, יומי או שבועי.
+            סיכום קצר של הפרויקט — לידים שנכנסו, פגישות שנסגרו, הצעות רכישה, חוזים ותקציב המדיה
+            מתחילת החודש — נשלח אוטומטית בוואטסאפ, יומי או שבועי.
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-36">
@@ -714,6 +716,21 @@ function ProjectReportCard({ projectId }: { projectId: string }) {
                   <Select
                     value={cfg.meetingStatusId ?? ""}
                     onChange={(e) => upd({ meetingStatusId: e.target.value || null })}
+                  >
+                    <option value="">— ללא (לא ייספר) —</option>
+                    {statuses.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="w-52">
+                <Field label="סטטוס שמסמן הצעת רכישה">
+                  <Select
+                    value={cfg.offerStatusId ?? ""}
+                    onChange={(e) => upd({ offerStatusId: e.target.value || null })}
                   >
                     <option value="">— ללא (לא ייספר) —</option>
                     {statuses.map((s) => (

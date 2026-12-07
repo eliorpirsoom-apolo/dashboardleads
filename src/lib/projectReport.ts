@@ -14,6 +14,7 @@ export type Frequency = "off" | "daily" | "weekly";
 export interface ProjectMetrics {
   leads: number;
   meetings: number | null; // null = לא הוגדר סטטוס פגישה
+  offers: number | null; // null = לא הוגדר סטטוס הצעת רכישה
   contracts: number;
   spend: number;
 }
@@ -33,18 +34,24 @@ async function computeMetrics(
   clientId: string,
   from: Date,
   to: Date,
-  meetingStatusId: string | null
+  meetingStatusId: string | null,
+  offerStatusId: string | null
 ): Promise<ProjectMetrics> {
   const wonStatuses = await prisma.leadStatus.findMany({
     where: { clientId, systemKind: "won" },
     select: { name: true },
   });
   const wonNames = wonStatuses.map((s) => s.name);
-  const meetingStatus = meetingStatusId
-    ? await prisma.leadStatus.findUnique({ where: { id: meetingStatusId }, select: { name: true } })
-    : null;
+  const [meetingStatus, offerStatus] = await Promise.all([
+    meetingStatusId
+      ? prisma.leadStatus.findUnique({ where: { id: meetingStatusId }, select: { name: true } })
+      : Promise.resolve(null),
+    offerStatusId
+      ? prisma.leadStatus.findUnique({ where: { id: offerStatusId }, select: { name: true } })
+      : Promise.resolve(null),
+  ]);
 
-  const [leads, contracts, spendAgg, meetings] = await Promise.all([
+  const [leads, contracts, spendAgg, meetings, offers] = await Promise.all([
     prisma.lead.count({
       where: { projectId, archived: false, receivedAt: { gte: from, lt: to } },
     }),
@@ -62,9 +69,14 @@ async function computeMetrics(
           where: { kind: "status", toValue: meetingStatus.name, createdAt: { gte: from, lt: to }, lead: { projectId } },
         })
       : Promise.resolve(null),
+    offerStatus?.name
+      ? prisma.leadActivity.count({
+          where: { kind: "status", toValue: offerStatus.name, createdAt: { gte: from, lt: to }, lead: { projectId } },
+        })
+      : Promise.resolve(null),
   ]);
 
-  return { leads, meetings, contracts, spend: spendAgg._sum.spend ?? 0 };
+  return { leads, meetings, offers, contracts, spend: spendAgg._sum.spend ?? 0 };
 }
 
 function fmtDate(d: Date): string {
@@ -81,15 +93,17 @@ export function buildReportMessage(
   const lastDay = new Date(to.getTime() - DAY_MS); // היום האחרון שנכלל (to בלעדי)
   const period = freq === "daily" ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(lastDay)}`;
   const title = freq === "daily" ? "דוח יומי" : "דוח שבועי";
-  const spend = `₪${Math.round(m.spend).toLocaleString("he-IL")}`;
+  const leadsLabel = freq === "daily" ? "לידים שנכנסו אתמול" : "לידים שנכנסו";
+  const spend = `${Math.round(m.spend).toLocaleString("he-IL")} ש״ח`;
   return [
     `📊 ${title} — ${projectName}`,
     period,
     "",
-    `📥 לידים חדשים: ${m.leads}`,
+    `📥 ${leadsLabel}: ${m.leads}`,
     `🤝 פגישות שנסגרו: ${m.meetings === null ? "— (הגדירו סטטוס פגישה)" : m.meetings}`,
-    `✍️ חוזים שנחתמו: ${m.contracts}`,
-    `💰 הוצאה החודש עד כה: ${spend}`,
+    `📝 הצעות רכישה: ${m.offers === null ? "— (הגדירו סטטוס הצעה)" : m.offers}`,
+    `✍️ חוזים: ${m.contracts}`,
+    `💰 תקציב מדיה (מתחילת החודש): ${spend}`,
     "",
     "— אפולו פרסום",
   ].join("\n");
@@ -116,7 +130,7 @@ export async function sendProjectReportNow(
   if (!report.recipient) return { ok: false, reason: "לא הוגדר נמען" };
   const freq: Exclude<Frequency, "off"> = report.frequency === "weekly" ? "weekly" : "daily";
   const { from, to } = reportPeriod(freq);
-  const m = await computeMetrics(projectId, report.project.clientId, from, to, report.meetingStatusId);
+  const m = await computeMetrics(projectId, report.project.clientId, from, to, report.meetingStatusId, report.offerStatusId);
   const body = buildReportMessage(report.project.name, freq, from, to, m);
   const sent = await deliver(report.recipient, body, report.project.clientId);
   return { ok: true, sent, preview: body };
@@ -144,7 +158,7 @@ export async function runProjectReports(now = new Date()): Promise<{ sent: numbe
     try {
       const freq: Exclude<Frequency, "off"> = r.frequency === "weekly" ? "weekly" : "daily";
       const { from, to } = reportPeriod(freq, now);
-      const m = await computeMetrics(r.projectId, r.project.clientId, from, to, r.meetingStatusId);
+      const m = await computeMetrics(r.projectId, r.project.clientId, from, to, r.meetingStatusId, r.offerStatusId);
       const body = buildReportMessage(r.project.name, freq, from, to, m);
       const ok = await deliver(r.recipient, body, r.project.clientId);
       // מסמנים כנשלח היום בכל מקרה — כדי לא לנסות שוב כל 5 דק׳ באותה שעה.
