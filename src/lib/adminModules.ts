@@ -28,6 +28,7 @@ export const ADMIN_MODULES: AdminModule[] = [
   { key: "assets", label: "נכסים דיגיטליים", path: "/admin/assets" },
   { key: "messages", label: "הודעות", path: "/admin/messages" },
   { key: "social", label: "תיבת מענה", path: "/admin/social" },
+  { key: "social-content", label: "תוכן סושיאל", path: "/admin/social-content" },
   { key: "payments", label: "תשלומים", path: "/admin/payments" },
   { key: "settings", label: "הגדרות", path: "/admin/settings" },
 ];

@@ -38,6 +38,7 @@ const MODULE_OPTIONS: { key: string; label: string }[] = [
   { key: "organic", label: "קידום אורגני" },
   { key: "messages", label: "הודעות" },
   { key: "social", label: "תיבת מענה" },
+  { key: "social-content", label: "תוכן סושיאל" },
   { key: "payments", label: "תשלומים" },
   { key: "settings", label: "הגדרות" },
 ];

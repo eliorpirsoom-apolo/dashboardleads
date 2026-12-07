@@ -291,6 +291,7 @@ model Client {
   socialAccounts    SocialAccount[]
   socialThreads     SocialThread[]
   socialKnowledge   SocialKnowledge?
+  socialPosts       SocialPost[]
 
   @@index([name])
   @@index([type])
@@ -1907,4 +1908,28 @@ model SocialKnowledge {
   aiEnabled   Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// מודול "תוכן סושיאל" — מעקב התוכן שעולה לעמודי הלקוח (פייסבוק/אינסטגרם/טיקטוק).
+// מודול משרד בלבד. שורה אחת = פוסט ליום מסוים ללקוח: סימון "פורסם" לכל ערוץ +
+// הקופי, המדיה וההערה (השורה היא גם מקום העבודה וגם המעקב). ראו SPEC.md.
+// ---------------------------------------------------------------------------
+model SocialPost {
+  id          String   @id @default(cuid())
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId    String
+  date        String // "YYYY-MM-DD" (שעון ישראל) — תאריך התוכן
+  facebook    Boolean  @default(false)
+  instagram   Boolean  @default(false)
+  tiktok      Boolean  @default(false)
+  caption     String? // הקופי שעולה
+  mediaUrls   String? // JSON של קישורי מדיה (אופציונלי, לשלב הבא)
+  note        String?
+  createdById String? // מי הוסיף (User.id) — מידעי, ללא FK
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clientId, date])
+  @@index([date])
 }
