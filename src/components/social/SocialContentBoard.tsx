@@ -33,40 +33,39 @@ const PLATFORMS: { key: Platform; label: string; emoji: string }[] = [
   { key: "tiktok", label: "טיקטוק", emoji: "🎵" },
 ];
 
-// "YYYY-MM-DD" → "D.M" (לתצוגה בטבלה; השנה בכותרת הקבוצה).
+const MONTHS = ["ינו", "פבר", "מרץ", "אפר", "מאי", "יונ", "יול", "אוג", "ספט", "אוק", "נוב", "דצמ"];
+const MONTHS_FULL = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+
+// "YYYY-MM-DD" → "D.M" (תצוגה ברשימת החודש).
 function dm(date: string): string {
   const parts = date.split("-");
   if (parts.length !== 3) return date;
   return `${Number(parts[2])}.${Number(parts[1])}`;
 }
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
-// היום בשעון המשרד (ישראל) כ-"YYYY-MM-DD" — ברירת מחדל לשורה חדשה.
-function todayKey(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+// counts[clientId][platform][month 1..12] = מספר הפוסטים.
+type Counts = Record<string, Record<Platform, Record<number, number>>>;
 
 export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
-  const [posts, setPosts] = useState<Post[]>([]);
+  const nowYear = new Date().getFullYear();
+  const [year, setYear] = useState(nowYear);
+  const [month, setMonth] = useState(0); // 0 = כל השנה, 1-12 = חודש נבחר (הדגשה)
   const [filterClient, setFilterClient] = useState("");
-  const [filterPlatform, setFilterPlatform] = useState("");
-  const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<Post | "new" | null>(null);
-  const [error, setError] = useState("");
+  const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [drawer, setDrawer] = useState<{ clientId: string; clientName: string; month: number } | null>(null);
+  const [adding, setAdding] = useState<null | { clientId?: string; date?: string }>(null);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [collapsed, toggleCollapsed] = useCollapse("social-content-table");
-  const [closedYears, setClosedYears] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const sp = new URLSearchParams();
+      const sp = new URLSearchParams({ year: String(year) });
       if (filterClient) sp.set("clientId", filterClient);
-      if (filterPlatform) sp.set("platform", filterPlatform);
-      if (q.trim()) sp.set("q", q.trim());
-      const qs = sp.toString();
-      const d = await api<{ posts: Post[] }>(`/api/social-content${qs ? `?${qs}` : ""}`);
+      const d = await api<{ posts: Post[] }>(`/api/social-content?${sp.toString()}`);
       setPosts(d.posts);
       setError("");
     } catch (e: any) {
@@ -74,25 +73,39 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
     } finally {
       setLoading(false);
     }
-  }, [filterClient, filterPlatform, q]);
+  }, [year, filterClient]);
   useEffect(() => {
     load();
   }, [load]);
 
-  // קיבוץ לפי שנה — חדש-למעלה (ה-API כבר מחזיר date desc).
-  const groups = useMemo(() => {
-    const map = new Map<string, Post[]>();
+  // אגרגציה: ספירת פוסטים לכל לקוח × ערוץ × חודש.
+  const counts = useMemo(() => {
+    const c: Counts = {};
     for (const p of posts) {
-      const year = p.date.slice(0, 4) || "—";
-      const arr = map.get(year);
-      if (arr) arr.push(p);
-      else map.set(year, [p]);
+      const m = Number(p.date.slice(5, 7));
+      if (!m || m < 1 || m > 12) continue;
+      const row = (c[p.clientId] ??= { facebook: {}, instagram: {}, tiktok: {} });
+      for (const pl of PLATFORMS) {
+        if (p[pl.key]) row[pl.key][m] = (row[pl.key][m] || 0) + 1;
+      }
     }
-    return [...map.entries()].map(([year, items]) => ({ year, items }));
+    return c;
   }, [posts]);
 
-  // עדכון טוגל ערוץ — אופטימי, עם שמירה מיידית.
-  async function toggle(p: Post, key: Platform) {
+  const rows = useMemo(
+    () => (filterClient ? clients.filter((c) => c.id === filterClient) : clients),
+    [clients, filterClient]
+  );
+
+  // פוסטים של לקוח בחודש מסוים (לרשימת המגירה) — חדש-למעלה.
+  const drawerPosts = useMemo(() => {
+    if (!drawer) return [];
+    return posts
+      .filter((p) => p.clientId === drawer.clientId && Number(p.date.slice(5, 7)) === drawer.month)
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [posts, drawer]);
+
+  async function togglePost(p: Post, key: Platform) {
     const next = !p[key];
     setPosts((prev) => prev.map((x) => (x.id === p.id ? { ...x, [key]: next } : x)));
     try {
@@ -103,8 +116,8 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
     }
   }
 
-  async function remove(p: Post) {
-    if (!confirm(`למחוק את השורה של ${p.client?.name ?? "הלקוח"} (${dm(p.date)})? פעולה בלתי הפיכה.`)) return;
+  async function removePost(p: Post) {
+    if (!confirm(`למחוק את הפוסט של ${dm(p.date)}? פעולה בלתי הפיכה.`)) return;
     try {
       await api(`/api/social-content/${p.id}`, { method: "DELETE" });
       await load();
@@ -113,148 +126,158 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
     }
   }
 
-  function toggleYear(year: string) {
-    setClosedYears((prev) => {
-      const next = new Set(prev);
-      if (next.has(year)) next.delete(year);
-      else next.add(year);
-      return next;
-    });
+  const rowTotal = (clientId: string, key: Platform) =>
+    Object.values(counts[clientId]?.[key] ?? {}).reduce((s, n) => s + n, 0);
+
+  // תאריך ברירת מחדל להוספה מתוך מגירת חודש: היום אם זה החודש הנוכחי, אחרת ה-1 בחודש.
+  function defaultDateFor(m: number): string {
+    if (year === nowYear && m === new Date().getMonth() + 1) {
+      return `${year}-${pad2(m)}-${pad2(new Date().getDate())}`;
+    }
+    return `${year}-${pad2(m)}-01`;
   }
 
   return (
     <div className="flex flex-col gap-4">
-      {/* סרגל סינון + הוספה */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* בקרת שנה + חודש + לקוח */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+          <button onClick={() => setYear((y) => y - 1)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">‹</button>
+          <span className="min-w-16 text-center text-sm font-bold text-slate-800">{year}</span>
+          <button onClick={() => setYear((y) => y + 1)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">›</button>
+        </div>
+        <Select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="!w-36" title="הדגשת חודש">
+          <option value={0}>כל השנה</option>
+          {MONTHS_FULL.map((m, i) => (
+            <option key={m} value={i + 1}>{m}</option>
+          ))}
+        </Select>
         <Select value={filterClient} onChange={(e) => setFilterClient(e.target.value)} className="!w-48">
           <option value="">כל הלקוחות</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </Select>
-        <Select value={filterPlatform} onChange={(e) => setFilterPlatform(e.target.value)} className="!w-40">
-          <option value="">כל הערוצים</option>
-          {PLATFORMS.map((pl) => (
-            <option key={pl.key} value={pl.key}>{pl.label}</option>
-          ))}
-        </Select>
-        <Input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="חיפוש בקופי / לקוח…"
-          className="!w-56"
-        />
         <div className="mr-auto">
-          <Button onClick={() => setEditing("new")}>
+          <Button onClick={() => setAdding({})}>
             <Icon name="plus" className="h-4 w-4" />
-            שורה חדשה
+            תוכן חדש
           </Button>
         </div>
       </div>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
-      <Card>
-        <div className="mb-3 flex items-center gap-2">
-          <h3 className="text-sm font-bold text-slate-700">לוח התוכן</h3>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{posts.length}</span>
+      <Card className="!p-0">
+        <div className="flex items-center gap-2 px-4 py-3">
+          <h3 className="text-sm font-bold text-slate-700">לוח התוכן {year}</h3>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{posts.length} פוסטים</span>
           <div className="mr-auto">
             <CollapseBtn collapsed={collapsed} onClick={toggleCollapsed} />
           </div>
         </div>
 
         {collapsed ? null : loading ? (
-          <p className="py-6 text-center text-sm text-slate-500">טוען…</p>
-        ) : posts.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500">
-            אין תוכן עדיין — לחצו &quot;שורה חדשה&quot; כדי להוסיף פוסט ראשון.
-          </p>
+          <p className="p-6 text-center text-sm text-slate-500">טוען…</p>
+        ) : rows.length === 0 ? (
+          <p className="p-6 text-center text-sm text-slate-500">אין לקוחות פעילים.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+          <div className="thin-scroll max-h-[75vh] overflow-auto">
+            <table className="w-full min-w-[760px] border-collapse text-right text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500">
-                  <th className="px-3 py-2 text-right font-medium">שם הלקוח</th>
-                  <th className="w-20 px-3 py-2 text-center font-medium">תאריך</th>
-                  {PLATFORMS.map((pl) => (
-                    <th key={pl.key} className="w-24 px-2 py-2 text-center font-medium">
-                      {pl.emoji} {pl.label}
+                <tr className="border-b border-slate-200 bg-slate-50">
+                  <th className="sticky right-0 top-0 z-30 min-w-[150px] bg-slate-50 px-3 py-2 text-slate-600">לקוח</th>
+                  <th className="sticky top-0 z-20 min-w-[84px] bg-slate-50 px-2 py-2 text-slate-500">ערוץ</th>
+                  {MONTHS.map((m, i) => (
+                    <th
+                      key={m}
+                      className={`sticky top-0 z-20 min-w-[46px] px-1 py-2 text-center font-medium ${month === i + 1 ? "bg-[#ebeefb] text-[#3a5bd9]" : "bg-slate-50 text-slate-500"}`}
+                    >
+                      {m}
                     </th>
                   ))}
-                  <th className="w-16 px-2 py-2" />
+                  <th className="sticky top-0 z-20 min-w-[52px] bg-slate-50 px-2 py-2 text-center text-slate-600">סה״כ</th>
                 </tr>
               </thead>
-              {groups.map((g) => {
-                const yearClosed = closedYears.has(g.year);
-                return (
-                  <tbody key={g.year}>
-                    <tr className="bg-slate-50">
-                      <td colSpan={6} className="px-3 py-1.5">
-                        <button
-                          onClick={() => toggleYear(g.year)}
-                          className="flex items-center gap-2 text-xs font-bold text-slate-600"
-                        >
-                          <span className={`transition-transform ${yearClosed ? "" : "rotate-90"}`}>▸</span>
-                          {g.year}
-                          <span className="font-normal text-slate-400">· {g.items.length}</span>
-                        </button>
+              <tbody>
+                {rows.map((cl) =>
+                  PLATFORMS.map((pl, pi) => (
+                    <tr key={`${cl.id}-${pl.key}`} className={`hover:bg-slate-50/50 ${pi === PLATFORMS.length - 1 ? "border-b border-slate-200" : ""}`}>
+                      {pi === 0 ? (
+                        <td rowSpan={PLATFORMS.length} className="sticky right-0 z-10 border-l border-slate-100 bg-white px-3 py-1.5 align-top font-medium text-slate-800">
+                          <span className="truncate">{cl.name}</span>
+                        </td>
+                      ) : null}
+                      <td className="whitespace-nowrap px-2 py-1 text-[11px] font-medium text-slate-500">
+                        {pl.emoji} {pl.label}
+                      </td>
+                      {MONTHS.map((_, i) => {
+                        const mNum = i + 1;
+                        const n = counts[cl.id]?.[pl.key]?.[mNum] ?? 0;
+                        const selected = month === mNum;
+                        return (
+                          <td
+                            key={mNum}
+                            className={`px-1 py-1 text-center ${selected ? "bg-[#3a5bd90d] ring-1 ring-inset ring-[#3a5bd9]/20" : ""}`}
+                          >
+                            <button
+                              onClick={() => setDrawer({ clientId: cl.id, clientName: cl.name, month: mNum })}
+                              title={`${cl.name} · ${pl.label} · ${MONTHS_FULL[i]} — ${n ? `${n} פוסטים` : "אין תוכן, לחצו להוספה"}`}
+                              className="inline-flex items-center justify-center"
+                            >
+                              {n > 0 ? (
+                                <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-bold text-white">{n}</span>
+                              ) : (
+                                <span className="inline-block h-5 w-5 rounded-full border border-slate-200 transition hover:border-emerald-400" />
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="px-2 py-1.5 text-center font-bold text-slate-800">
+                        {rowTotal(cl.id, pl.key) || "—"}
                       </td>
                     </tr>
-                    {yearClosed
-                      ? null
-                      : g.items.map((p) => (
-                          <tr key={p.id} className="border-b border-slate-100 hover:bg-slate-50/60">
-                            <td className="px-3 py-2">
-                              <button
-                                onClick={() => setEditing(p)}
-                                className="flex items-center gap-1.5 text-right font-medium text-slate-800 hover:text-[#3a5bd9]"
-                                title="פתיחת התוכן"
-                              >
-                                {p.client?.name ?? "—"}
-                                {p.caption ? <span title="יש קופי">📝</span> : null}
-                              </button>
-                            </td>
-                            <td className="px-3 py-2 text-center text-slate-500">{dm(p.date)}</td>
-                            {PLATFORMS.map((pl) => (
-                              <td key={pl.key} className="px-2 py-2 text-center">
-                                <ChannelToggle on={p[pl.key]} onClick={() => toggle(p, pl.key)} label={pl.label} />
-                              </td>
-                            ))}
-                            <td className="px-2 py-2">
-                              <div className="flex items-center justify-center gap-0.5">
-                                <button
-                                  onClick={() => setEditing(p)}
-                                  className="rounded p-1.5 text-slate-400 hover:text-[#3a5bd9]"
-                                  title="עריכה"
-                                >
-                                  <Icon name="edit" className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => remove(p)}
-                                  className="rounded p-1.5 text-slate-400 hover:text-red-600"
-                                  title="מחיקה"
-                                >
-                                  <Icon name="trash" className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                  </tbody>
-                );
-              })}
+                  ))
+                )}
+              </tbody>
             </table>
           </div>
         )}
       </Card>
 
-      {editing ? (
+      {drawer ? (
+        <MonthDrawer
+          title={`${drawer.clientName} — ${MONTHS_FULL[drawer.month - 1]} ${year}`}
+          posts={drawerPosts}
+          onToggle={togglePost}
+          onEditPost={(p) => setEditingPost(p)}
+          onDelete={removePost}
+          onAdd={() => setAdding({ clientId: drawer.clientId, date: defaultDateFor(drawer.month) })}
+          onClose={() => setDrawer(null)}
+        />
+      ) : null}
+
+      {adding ? (
         <PostModal
-          initial={editing === "new" ? null : editing}
+          initial={null}
+          prefill={adding}
           clients={clients}
-          onClose={() => setEditing(null)}
+          onClose={() => setAdding(null)}
           onSaved={() => {
-            setEditing(null);
+            setAdding(null);
+            load();
+          }}
+        />
+      ) : null}
+
+      {editingPost ? (
+        <PostModal
+          initial={editingPost}
+          clients={clients}
+          onClose={() => setEditingPost(null)}
+          onSaved={() => {
+            setEditingPost(null);
             load();
           }}
         />
@@ -263,41 +286,103 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
   );
 }
 
-// תא ערוץ — ✓ ירוק כשפורסם, עיגול ריק כשלא. לחיצה מסמנת/מבטלת.
+// ✓ ירוק כשפורסם, עיגול ריק כשלא (toggle בודד בשורת המגירה).
 function ChannelToggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
     <button
       onClick={onClick}
       title={`${label} — ${on ? "פורסם (לחצו לביטול)" : "לא פורסם (לחצו לסימון)"}`}
-      className="inline-flex items-center justify-center"
+      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition ${
+        on ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-slate-300 text-slate-400"
+      }`}
     >
-      <span
-        className={`inline-flex h-6 w-6 items-center justify-center rounded-full border text-xs transition ${
-          on
-            ? "border-emerald-500 bg-emerald-500 text-white"
-            : "border-slate-300 bg-white text-transparent hover:border-emerald-400"
-        }`}
-      >
-        ✓
-      </span>
+      <span>{on ? "✓" : "○"}</span>
+      {label}
     </button>
   );
 }
 
-// מגירת תוכן — יצירה / עריכה: לקוח, תאריך, ערוצים, קופי, הערה.
+// מגירת חודש — רשימת הפוסטים של לקוח בחודש, עם טוגל ערוץ מהיר, עריכה ומחיקה.
+function MonthDrawer({
+  title,
+  posts,
+  onToggle,
+  onEditPost,
+  onDelete,
+  onAdd,
+  onClose,
+}: {
+  title: string;
+  posts: Post[];
+  onToggle: (p: Post, key: Platform) => void;
+  onEditPost: (p: Post) => void;
+  onDelete: (p: Post) => void;
+  onAdd: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal title={title} onClose={onClose} wide>
+      <div className="flex flex-col gap-3">
+        {posts.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-sm text-slate-500">
+            אין תוכן בחודש הזה — לחצו &quot;הוספת פוסט&quot;.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {posts.map((p) => (
+              <div key={p.id} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">{dm(p.date)}</span>
+                  {PLATFORMS.map((pl) => (
+                    <ChannelToggle key={pl.key} on={p[pl.key]} onClick={() => onToggle(p, pl.key)} label={pl.label} />
+                  ))}
+                  <div className="mr-auto flex items-center gap-0.5">
+                    <button onClick={() => onEditPost(p)} className="rounded p-1.5 text-slate-400 hover:text-[#3a5bd9]" title="עריכה">
+                      <Icon name="edit" className="h-3.5 w-3.5" />
+                    </button>
+                    <button onClick={() => onDelete(p)} className="rounded p-1.5 text-slate-400 hover:text-red-600" title="מחיקה">
+                      <Icon name="trash" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {p.caption ? <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-600">{p.caption}</p> : null}
+                {p.note ? <p className="mt-1 text-xs text-slate-400">הערה: {p.note}</p> : null}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
+          <Button onClick={onAdd}>
+            <Icon name="plus" className="h-4 w-4" />
+            הוספת פוסט
+          </Button>
+          <Button type="button" variant="ghost" onClick={onClose}>סגירה</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// הוספה / עריכה של פוסט בודד — לקוח, תאריך, ערוצים, קופי, הערה.
 function PostModal({
   initial,
+  prefill,
   clients,
   onClose,
   onSaved,
 }: {
   initial: Post | null;
+  prefill?: { clientId?: string; date?: string };
   clients: Ref[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [clientId, setClientId] = useState(initial?.clientId ?? "");
-  const [date, setDate] = useState(initial?.date ?? todayKey());
+  const todayKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  })();
+  const [clientId, setClientId] = useState(initial?.clientId ?? prefill?.clientId ?? "");
+  const [date, setDate] = useState(initial?.date ?? prefill?.date ?? todayKey);
   const [facebook, setFacebook] = useState(initial?.facebook ?? false);
   const [instagram, setInstagram] = useState(initial?.instagram ?? false);
   const [tiktok, setTiktok] = useState(initial?.tiktok ?? false);
@@ -318,15 +403,7 @@ function PostModal({
     if (!date) return setErr("יש לבחור תאריך");
     setBusy(true);
     setErr("");
-    const payload = {
-      clientId,
-      date,
-      facebook,
-      instagram,
-      tiktok,
-      caption: caption.trim() || null,
-      note: note.trim() || null,
-    };
+    const payload = { clientId, date, facebook, instagram, tiktok, caption: caption.trim() || null, note: note.trim() || null };
     try {
       if (initial) await api(`/api/social-content/${initial.id}`, { method: "PATCH", json: payload });
       else await api("/api/social-content", { method: "POST", json: payload });
@@ -338,7 +415,7 @@ function PostModal({
     }
   }
 
-  const title = initial ? `עריכת תוכן — ${initial.client?.name ?? ""}` : "שורת תוכן חדשה";
+  const title = initial ? `עריכת פוסט — ${initial.client?.name ?? ""}` : "פוסט חדש";
 
   return (
     <Modal title={title} onClose={onClose} wide>

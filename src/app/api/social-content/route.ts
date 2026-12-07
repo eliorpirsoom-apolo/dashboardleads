@@ -43,6 +43,11 @@ export const GET = handle(async (req) => {
   if (platform && (PLATFORMS as readonly string[]).includes(platform)) {
     where[platform] = true;
   }
+  // סינון שנה — התאריך הוא מחרוזת "YYYY-MM-DD" אז השוואה לקסיקוגרפית מספיקה.
+  const year = p.get("year");
+  if (year && /^\d{4}$/.test(year)) {
+    where.date = { gte: `${year}-01-01`, lte: `${year}-12-31` };
+  }
   const q = p.get("q")?.trim();
   if (q) {
     where.OR = [{ caption: { contains: q } }, { client: { name: { contains: q } } }];
