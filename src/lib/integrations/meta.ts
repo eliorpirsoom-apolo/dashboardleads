@@ -144,3 +144,116 @@ export async function syncMetaInsights(
 
   return { campaigns: count, topAdsUpdated: top.length > 0 };
 }
+
+// ---------------------------------------------------------------------------
+// שלב 2 — משיכת הוצאת מדיה *יומית* פר-קמפיין (time_increment=1) והזרמתה למנוע
+// המשותף (recordDailySpend) שמנרמל לפרויקט. הגישה: טוקן System User גלובלי
+// (env META_ADS_TOKEN, ads_read) שקורא את כל חשבונות המודעות שב-BM של אפולו;
+// אפשר לדרוס פר-לקוח בטוקן ששמור בשורת ה-Integration. ה-adAccountId נשמר
+// פר-לקוח. ראו SPEC.md "תכנון שלב 2". אין כאן נירמול/מיפוי — זה ב-adSpend.ts.
+// ---------------------------------------------------------------------------
+
+const META_GRAPH = "https://graph.facebook.com/v19.0";
+
+export interface MetaSpendCreds {
+  adAccountId: string;
+  token: string;
+}
+
+/**
+ * מזהה חשבון המודעות (פר-לקוח, חובה) + טוקן: טוקן פרטי בשורת ה-Integration אם
+ * קיים, אחרת הטוקן הגלובלי (System User) מ-env. מחזיר null אם אין adAccountId
+ * או שאין טוקן זמין בכלל (אז פשוט מדלגים על הלקוח).
+ */
+export async function getMetaSpendCreds(clientId: string): Promise<MetaSpendCreds | null> {
+  const integration = await prisma.integration.findUnique({
+    where: { clientId_kind: { clientId, kind: "meta" } },
+  });
+  if (!integration || !integration.config) return null;
+  let cfg: { adAccountId?: string; accessToken?: string } = {};
+  try {
+    cfg = JSON.parse(integration.config);
+  } catch {
+    return null;
+  }
+  if (!cfg.adAccountId) return null;
+  const token = cfg.accessToken || process.env.META_ADS_TOKEN || "";
+  if (!token) return null;
+  return { adAccountId: cfg.adAccountId, token };
+}
+
+/** האם קיים טוקן הוצאות כלשהו (גלובלי) — לדילוג זול בקרון. */
+export function metaSpendEnabled(): boolean {
+  return Boolean(process.env.META_ADS_TOKEN);
+}
+
+/**
+ * מושך הוצאה יומית פר-קמפיין לטווח תאריכים (כולל) ומזרים ל-recordDailySpend.
+ * מעמד בלולאת paging (שורה לכל קמפיין×יום → מתרבה מהר). התאריכים ל-time_range
+ * מתפרשים בטיימזון של חשבון המודעות (לרוב Asia/Jerusalem כאן).
+ */
+export async function syncMetaDailySpend(
+  clientId: string,
+  sinceKey: string, // "YYYY-MM-DD" כולל
+  untilKey: string // "YYYY-MM-DD" כולל
+): Promise<{ rows: number; days: number }> {
+  const { recordDailySpend } = await import("@/lib/adSpend");
+  const creds = await getMetaSpendCreds(clientId);
+  if (!creds) throw new Error("חשבון מודעות מטא לא מוגדר ללקוח (הגדרות ⟵ אינטגרציות)");
+
+  const params = new URLSearchParams({
+    level: "campaign",
+    fields: "campaign_id,campaign_name,spend,impressions,actions",
+    time_increment: "1",
+    time_range: JSON.stringify({ since: sinceKey, until: untilKey }),
+    limit: "200",
+    access_token: creds.token,
+  });
+  let url: string | null = `${META_GRAPH}/${creds.adAccountId}/insights?${params}`;
+
+  let rows = 0;
+  const seenDays = new Set<string>();
+  let guard = 0;
+  while (url && guard++ < 50) {
+    const res: Response = await fetch(url);
+    if (!res.ok) {
+      const text = await res.text();
+      await prisma.integration
+        .update({
+          where: { clientId_kind: { clientId, kind: "meta" } },
+          data: { status: "error", lastError: text.slice(0, 500) },
+        })
+        .catch(() => {});
+      throw new Error(`Meta API שגיאה ${res.status}`);
+    }
+    const data = (await res.json()) as { data?: any[]; paging?: { next?: string } };
+    for (const row of data.data ?? []) {
+      const date: string | undefined = row.date_start; // "YYYY-MM-DD"
+      if (!date) continue;
+      const actions: { action_type: string; value: string }[] = row.actions ?? [];
+      const leads = Number(actions.find((a) => a.action_type === "lead")?.value ?? 0);
+      await recordDailySpend({
+        clientId,
+        source: "meta",
+        date,
+        campaignName: row.campaign_name ?? "—",
+        externalId: row.campaign_id ?? null,
+        spend: Number(row.spend ?? 0),
+        impressions: Number(row.impressions ?? 0),
+        leads,
+      });
+      seenDays.add(date);
+      rows++;
+    }
+    url = data.paging?.next ?? null;
+  }
+
+  await prisma.integration
+    .update({
+      where: { clientId_kind: { clientId, kind: "meta" } },
+      data: { lastSyncAt: new Date(), lastError: null },
+    })
+    .catch(() => {});
+
+  return { rows, days: seenDays.size };
+}

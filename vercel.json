@@ -11,6 +11,10 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/meta-spend",
+      "schedule": "30 3 * * *"
+    },
+    {
       "path": "/api/cron/transcribe",
       "schedule": "*/5 * * * *"
     },
