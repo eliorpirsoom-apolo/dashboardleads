@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { syncPublishedContent, clientsWithSocialAccounts } from "@/lib/social/contentIngest";
+import { syncPublishedContent, clientsWithConnectedPages } from "@/lib/social/contentIngest";
 import { prisma } from "@/lib/prisma";
 import { touchCronHeartbeat, reportExternalIssue, resolveExternalIssue } from "@/lib/health";
 
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
   }
   await touchCronHeartbeat("social-content-sync");
 
-  const clientIds = await clientsWithSocialAccounts();
+  const clientIds = await clientsWithConnectedPages();
   const results: Record<string, unknown> = {};
   let fb = 0;
   let ig = 0;

@@ -122,46 +122,73 @@ async function syncInstagram(clientId: string, igUserId: string, token: string):
   return n;
 }
 
+interface PageConn {
+  pageId: string;
+  pageName: string;
+  token: string;
+  igUserId: string | null; // IG נמשך רק כשיש instagram_basic (חיבור תיבת מענה)
+}
+
 /**
- * מסנכרן את התוכן שפורסם בכל חשבונות ה-SocialAccount הפעילים של הלקוח
- * (עמוד פייסבוק + חשבון IG מקושר). מחזיר ספירות ושגיאות פר-ערוץ.
+ * כל עמודי הפייסבוק של הלקוח שיש לנו טוקן קריא עבורם — משני סוגי החיבור:
+ *  1. תיבת מענה (SocialAccount): טוקן מוצפן + חשבון IG מקושר (עדיף — מאפשר גם IG).
+ *  2. Lead Ads (MetaPage): טוקן גלוי, פייסבוק בלבד (אין instagram_basic).
+ * דה-דופ לפי pageId (חיבור תיבת-מענה גובר כי הוא מביא גם אינסטגרם).
+ */
+async function collectPages(clientId: string): Promise<{ pages: PageConn[]; errors: string[] }> {
+  const errors: string[] = [];
+  const byId = new Map<string, PageConn>();
+
+  const social = await prisma.socialAccount.findMany({ where: { clientId, active: true } });
+  for (const acc of social) {
+    try {
+      const token = openSecret(acc.pageTokenEnc, "social-page-token");
+      byId.set(acc.pageId, { pageId: acc.pageId, pageName: acc.pageName, token, igUserId: acc.igUserId });
+    } catch {
+      errors.push(`${acc.pageName}: הטוקן השמור (תיבת מענה) לא ניתן לפענוח — יש לחבר מחדש`);
+    }
+  }
+
+  const metaPages = await prisma.metaPage.findMany({ where: { clientId, active: true } });
+  for (const mp of metaPages) {
+    if (byId.has(mp.pageId)) continue; // כבר מכוסה ע״י חיבור תיבת-מענה (כולל IG)
+    byId.set(mp.pageId, { pageId: mp.pageId, pageName: mp.pageName, token: mp.pageToken, igUserId: null });
+  }
+
+  return { pages: [...byId.values()], errors };
+}
+
+/**
+ * מסנכרן את התוכן שפורסם בכל עמודי הלקוח (תיבת מענה + Lead Ads): פוסטים של
+ * פייסבוק מכל עמוד, ומדיה של אינסטגרם רק מעמודים שחוברו בתיבת המענה (יש IG).
+ * מחזיר ספירות ושגיאות פר-ערוץ.
  */
 export async function syncPublishedContent(clientId: string): Promise<ContentSyncResult> {
   const result: ContentSyncResult = { facebook: 0, instagram: 0, errors: [] };
-  const accounts = await prisma.socialAccount.findMany({ where: { clientId, active: true } });
-  for (const acc of accounts) {
-    let token: string;
+  const { pages, errors } = await collectPages(clientId);
+  result.errors.push(...errors);
+  for (const pg of pages) {
     try {
-      token = openSecret(acc.pageTokenEnc, "social-page-token");
-    } catch {
-      result.errors.push(`${acc.pageName}: הטוקן השמור לא ניתן לפענוח — יש לחבר מחדש`);
-      continue;
-    }
-    try {
-      result.facebook += await syncFacebook(clientId, acc.pageId, token);
-      await prisma.socialAccount.update({ where: { id: acc.id }, data: { lastError: null } }).catch(() => {});
+      result.facebook += await syncFacebook(clientId, pg.pageId, pg.token);
     } catch (err) {
-      const msg = `${acc.pageName} (פייסבוק): ${String((err as Error)?.message ?? err).slice(0, 180)}`;
-      result.errors.push(msg);
-      await prisma.socialAccount.update({ where: { id: acc.id }, data: { lastError: msg.slice(0, 500) } }).catch(() => {});
+      result.errors.push(`${pg.pageName} (פייסבוק): ${String((err as Error)?.message ?? err).slice(0, 180)}`);
     }
-    if (acc.igUserId) {
+    if (pg.igUserId) {
       try {
-        result.instagram += await syncInstagram(clientId, acc.igUserId, token);
+        result.instagram += await syncInstagram(clientId, pg.igUserId, pg.token);
       } catch (err) {
-        result.errors.push(`${acc.pageName} (אינסטגרם): ${String((err as Error)?.message ?? err).slice(0, 180)}`);
+        result.errors.push(`${pg.pageName} (אינסטגרם): ${String((err as Error)?.message ?? err).slice(0, 180)}`);
       }
     }
   }
   return result;
 }
 
-/** מזהי הלקוחות שיש להם חשבון סושיאל פעיל (ללולאת הקרון). */
-export async function clientsWithSocialAccounts(): Promise<string[]> {
-  const rows = await prisma.socialAccount.findMany({
-    where: { active: true },
-    select: { clientId: true },
-    distinct: ["clientId"],
-  });
-  return rows.map((r) => r.clientId);
+/** מזהי הלקוחות שיש להם עמוד פייסבוק מחובר כלשהו (תיבת מענה או Lead Ads). */
+export async function clientsWithConnectedPages(): Promise<string[]> {
+  const [social, metaPages] = await Promise.all([
+    prisma.socialAccount.findMany({ where: { active: true }, select: { clientId: true }, distinct: ["clientId"] }),
+    prisma.metaPage.findMany({ where: { active: true }, select: { clientId: true }, distinct: ["clientId"] }),
+  ]);
+  return [...new Set([...social.map((r) => r.clientId), ...metaPages.map((r) => r.clientId)])];
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { handle, requireAdmin, readJson, ApiError } from "@/lib/api";
 import { canAccessAdminModule } from "@/lib/adminModules";
-import { syncPublishedContent, clientsWithSocialAccounts } from "@/lib/social/contentIngest";
+import { syncPublishedContent, clientsWithConnectedPages } from "@/lib/social/contentIngest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -18,7 +18,7 @@ export const POST = handle(async (req) => {
   }
   const b = Body.parse(await readJson(req));
 
-  const ids = b.clientId ? [b.clientId] : await clientsWithSocialAccounts();
+  const ids = b.clientId ? [b.clientId] : await clientsWithConnectedPages();
   let facebook = 0;
   let instagram = 0;
   const errors: string[] = [];
