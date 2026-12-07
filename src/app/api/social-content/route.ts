@@ -28,6 +28,8 @@ function shape(p: any) {
     caption: p.caption,
     note: p.note,
     mediaUrls: p.mediaUrls,
+    source: p.source,
+    permalink: p.permalink,
     createdAt: p.createdAt,
   };
 }

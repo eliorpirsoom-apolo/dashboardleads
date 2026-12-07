@@ -1924,12 +1924,17 @@ model SocialPost {
   instagram   Boolean  @default(false)
   tiktok      Boolean  @default(false)
   caption     String? // הקופי שעולה
-  mediaUrls   String? // JSON של קישורי מדיה (אופציונלי, לשלב הבא)
+  mediaUrls   String? // JSON של קישורי מדיה (אופציונלי)
   note        String?
+  // מקור הפוסט: "manual" (הוזן ביד) או שם הפלטפורמה שממנה נמשך אוטומטית.
+  source      String   @default("manual") // "manual" | "facebook" | "instagram" | "tiktok"
+  externalId  String? // מזהה הפוסט/מדיה בפלטפורמה — למניעת כפילות במשיכה
+  permalink   String? // קישור לפוסט החי (לפוסטים שנמשכו)
   createdById String? // מי הוסיף (User.id) — מידעי, ללא FK
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@unique([clientId, source, externalId])
   @@index([clientId, date])
   @@index([date])
 }

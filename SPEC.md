@@ -164,3 +164,22 @@ CRM דו-צדדי:
 **חיווט מודול:** מפתח `social-content` (תווית "תוכן סושיאל", נתיב `/admin/social-content`) ל-`ADMIN_MODULES` (adminModules.ts) + `MODULE_OPTIONS` (AdminSettingsView.tsx, סנכרון 1:1) + `ADMIN_NAV` (nav.ts, אייקון megaphone/edit). עמוד `/admin/social-content/page.tsx` + רכיב `SocialContentBoard.tsx`.
 
 **מחוץ לפאזה 1 (לעתיד):** מצב "מתוזמן" שלישי · פרסום אוטומטי דרך API (מטא/טיקטוק) · משיכת סטטוס פרסום אמיתי · חיבור לתצוגת לקוח · שיוך לפרויקט · תצוגת לוח-שנה.
+
+### מודול "תוכן סושיאל" — חיבור לפלטפורמות (תכנון · 07.12.2026)
+
+מעבר ממעקב ידני לסנכרון דו-כיווני מול פייסבוק/אינסטגרם/טיקטוק. **מודל הנתונים נשאר `SocialPost`** (ראו לעיל) — מתווספים לו שדות מקור כדי להבחין בין הזנה ידנית לפוסטים שנמשכו, ולמנוע כפילויות.
+
+**שדות חדשים ל-`SocialPost` (מיגרציה 0082):** `source` ("manual"|"facebook"|"instagram"|"tiktok", ברירת מחדל manual) · `externalId` (מזהה הפוסט/מדיה בפלטפורמה) · `permalink` (קישור לפוסט החי). אינדקס unique `(clientId, source, externalId)` — NULL של ידני לא מתנגש (Postgres). פוסט שנמשך = שורה עם הערוץ המתאים=true, תאריך הפרסום (שעון ישראל), קופי, תמונה (ב-`mediaUrls`) וקישור.
+
+**פאזה A — משיכה אוטומטית מפייסבוק+אינסטגרם (ללא App Review):** מנצל את ההרשאות שכבר יש לחיבור "תיבת המענה" (`SocialAccount`, טוקן דף מוצפן + `igUserId`). לא נדרש אישור מטא חדש — ההרשאות `pages_read_engagement`/`pages_read_user_content`/`instagram_basic` כבר מאושרות.
+- `lib/social/contentIngest.ts` → `syncPublishedContent(clientId)`: לכל `SocialAccount` פעיל של הלקוח — Graph `GET /{pageId}/published_posts?fields=id,created_time,message,permalink_url,full_picture` → `SocialPost` (source=facebook); ואם יש `igUserId` — `GET /{igUserId}/media?fields=id,caption,timestamp,permalink,media_url,thumbnail_url,media_type` (טוקן הדף) → `SocialPost` (source=instagram). Upsert לפי (clientId, source, externalId). חלון: ~50 הפוסטים האחרונים.
+- קרון `/api/cron/social-content-sync` (יומי בבוקר) — לולאה על לקוחות עם חשבון פעיל; התראת בריאות בכשל.
+- טריגר ידני `POST /api/admin-ops/social-content-sync {clientId?}` (מנהל; בלי clientId = כל הלקוחות) + כפתור "🔄 סנכרן מהעמודים" בלוח.
+- UI: לפוסט שנמשך — תגית "מהעמוד" + קישור לפוסט החי במגירת החודש.
+- אזהרה: לא ניתן לאמת חי מקומית (אין טוקנים אמיתיים ב-dev) — אימות מלא אחרי deploy עם לקוח מחובר, דרך הטריגר הידני.
+
+**פאזה B — פרסום לפייסבוק+אינסטגרם מהמערכת:** scope חדש `pages_manage_posts` (FB: `POST /{pageId}/feed` / `/photos`) + `instagram_content_publish` (IG: יצירת container → `media_publish`, מדיה בכתובת ציבורית מ-R2; ~25/יום). **דורש Meta App Review** (הגשת הבעלים). כפתור "פרסם עכשיו/תזמן" בכרטיס הפוסט.
+
+**פאזה C — טיקטוק (משיכה + פרסום):** אפליקציית מפתח חדשה ב-TikTok + Login Kit OAuth לכל חשבון. משיכה: Display API `video.list`. פרסום: Content Posting API `video.publish`/`video.upload`. **דורש audit של טיקטוק** (עד אישור — פרסום ל"פרטי" בלבד). מודל חיבור חדש (אנלוגי ל-`SocialAccount`) לטוקני טיקטוק.
+
+**סדר ביצוע:** A (מהיר, בלי אישורים) → B (scope + App Review) → C (אפליקציה + audit). מתחילים ב-A.

@@ -39,6 +39,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/social-content-sync",
+      "schedule": "45 3 * * *"
+    },
+    {
       "path": "/api/cron/studio-week",
       "schedule": "0 3 * * 0"
     },

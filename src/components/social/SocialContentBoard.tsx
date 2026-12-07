@@ -23,6 +23,8 @@ interface Post {
   caption: string | null;
   note: string | null;
   mediaUrls: string | null;
+  source: string; // "manual" | "facebook" | "instagram" | "tiktok"
+  permalink: string | null;
   createdAt: string;
 }
 
@@ -59,6 +61,8 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
   const [adding, setAdding] = useState<null | { clientId?: string; date?: string }>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [collapsed, toggleCollapsed] = useCollapse("social-content-table");
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -129,6 +133,28 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
   const rowTotal = (clientId: string, key: Platform) =>
     Object.values(counts[clientId]?.[key] ?? {}).reduce((s, n) => s + n, 0);
 
+  // משיכה ידנית מפייסבוק+אינסטגרם (לקוח מסונן, או כל הלקוחות).
+  async function syncNow() {
+    setSyncing(true);
+    setSyncMsg("");
+    try {
+      const r = await api<{ facebook: number; instagram: number; clients: number; errors: string[] }>(
+        "/api/admin-ops/social-content-sync",
+        { method: "POST", json: filterClient ? { clientId: filterClient } : {} }
+      );
+      const total = r.facebook + r.instagram;
+      setSyncMsg(
+        `נמשכו ${total} פוסטים (📘 ${r.facebook} · 📸 ${r.instagram})` +
+          (r.errors.length ? ` · ${r.errors.length} שגיאות` : "")
+      );
+      await load();
+    } catch (e: any) {
+      setSyncMsg("שגיאה: " + e.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   // תאריך ברירת מחדל להוספה מתוך מגירת חודש: היום אם זה החודש הנוכחי, אחרת ה-1 בחודש.
   function defaultDateFor(m: number): string {
     if (year === nowYear && m === new Date().getMonth() + 1) {
@@ -158,7 +184,10 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </Select>
-        <div className="mr-auto">
+        <div className="mr-auto flex items-center gap-2">
+          <Button variant="ghost" onClick={syncNow} disabled={syncing} title="משיכת הפוסטים שפורסמו בפייסבוק ובאינסטגרם">
+            🔄 {syncing ? "מסנכרן…" : "סנכרן מהעמודים"}
+          </Button>
           <Button onClick={() => setAdding({})}>
             <Icon name="plus" className="h-4 w-4" />
             תוכן חדש
@@ -166,6 +195,7 @@ export default function SocialContentBoard({ clients }: { clients: Ref[] }) {
         </div>
       </div>
 
+      {syncMsg ? <p className="text-xs text-slate-500">{syncMsg}</p> : null}
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
       <Card className="!p-0">
@@ -333,10 +363,20 @@ function MonthDrawer({
               <div key={p.id} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">{dm(p.date)}</span>
+                  {p.source !== "manual" ? (
+                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700" title="נמשך אוטומטית מהעמוד">
+                      מהעמוד
+                    </span>
+                  ) : null}
                   {PLATFORMS.map((pl) => (
                     <ChannelToggle key={pl.key} on={p[pl.key]} onClick={() => onToggle(p, pl.key)} label={pl.label} />
                   ))}
                   <div className="mr-auto flex items-center gap-0.5">
+                    {p.permalink ? (
+                      <a href={p.permalink} target="_blank" rel="noopener noreferrer" className="rounded p-1.5 text-slate-400 hover:text-[#3a5bd9]" title="פתיחת הפוסט החי">
+                        <Icon name="link" className="h-3.5 w-3.5" />
+                      </a>
+                    ) : null}
                     <button onClick={() => onEditPost(p)} className="rounded p-1.5 text-slate-400 hover:text-[#3a5bd9]" title="עריכה">
                       <Icon name="edit" className="h-3.5 w-3.5" />
                     </button>
