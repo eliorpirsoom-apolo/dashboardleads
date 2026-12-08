@@ -12,8 +12,27 @@ export const DEFAULT_STATUSES = [
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export async function createDefaultStatuses(db: Db, clientId: string) {
+// Seed the global template table from the hardcoded defaults the first time it
+// is needed (new install / local dev where the migration seed didn't run).
+// Idempotent: no-op once the table has any row. Duplicate-name races are
+// swallowed by the unique("name") constraint.
+export async function ensureDefaultStatusTemplate(db: Db) {
+  const count = await db.defaultLeadStatus.count();
+  if (count > 0) return;
   for (const s of DEFAULT_STATUSES) {
+    await db.defaultLeadStatus.create({ data: { ...s } }).catch(() => {});
+  }
+}
+
+// Statuses created for a brand-new client: the editable global template if one
+// exists, otherwise the hardcoded defaults as a safety fallback.
+export async function createDefaultStatuses(db: Db, clientId: string) {
+  const template = await db.defaultLeadStatus.findMany({ orderBy: { order: "asc" } });
+  const rows: Array<{ name: string; color: string; order: number; systemKind: string; isDefault: boolean }> =
+    template.length
+      ? template.map((t) => ({ name: t.name, color: t.color, order: t.order, systemKind: t.systemKind, isDefault: t.isDefault }))
+      : DEFAULT_STATUSES.map((s) => ({ ...s }));
+  for (const s of rows) {
     await db.leadStatus.create({ data: { ...s, clientId } });
   }
 }

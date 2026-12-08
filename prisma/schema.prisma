@@ -349,6 +349,24 @@ model LeadStatus {
 }
 
 // ---------------------------------------------------------------------------
+// Default lead-status template — the global set that every NEW client starts
+// with. Editable by the office manager (replaces the hardcoded DEFAULT_STATUSES
+// in src/lib/defaults.ts). Per-client LeadStatus rows stay independently
+// editable; this is only the baseline + a "apply missing to all" source.
+// ---------------------------------------------------------------------------
+model DefaultLeadStatus {
+  id         String   @id @default(cuid())
+  name       String   @unique
+  color      String   @default("#64748b")
+  order      Int      @default(0)
+  systemKind String   @default("new") // "new" | "in_progress" | "won" | "lost"
+  isDefault  Boolean  @default(false) // the status new leads land on
+  createdAt  DateTime @default(now())
+
+  @@index([order])
+}
+
+// ---------------------------------------------------------------------------
 // Custom fields — defined per client, values stored in Lead.data (JSON)
 // ---------------------------------------------------------------------------
 

@@ -7,6 +7,7 @@ import { Button, Card, Chip, Field, Input } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import Modal from "@/components/Modal";
 import MaterialTemplatesManager from "@/components/settings/MaterialTemplatesManager";
+import DefaultStatusesEditor from "@/components/settings/DefaultStatusesEditor";
 import TaskAgentCard from "@/components/settings/TaskAgentCard";
 import { useCollapse, CollapseBtn } from "@/components/settings/Collapse";
 
@@ -68,7 +69,7 @@ function waSubView(sub: WaSub): { text: string; color: string } {
   return { text: `מנוי: ${d} ${unit} לסיום`, color: "#10b981" };
 }
 
-export default function AdminSettingsView() {
+export default function AdminSettingsView({ isManager = false }: { isManager?: boolean }) {
   const [globals, setGlobals] = useState<Record<string, boolean>>({});
   const [waSub, setWaSub] = useState<WaSub | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -226,6 +227,8 @@ export default function AdminSettingsView() {
       <SumitCard />
 
       <MaterialTemplatesManager />
+
+      {isManager ? <DefaultStatusesEditor /> : null}
 
       <AuditLogCard />
 
