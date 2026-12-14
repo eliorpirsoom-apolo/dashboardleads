@@ -14,7 +14,10 @@ export const GET = handle(async (req) => {
   const automations = await prisma.automation.findMany({
     where: { clientId },
     orderBy: { createdAt: "asc" },
-    include: { status: { select: { id: true, name: true, color: true } } },
+    include: {
+      status: { select: { id: true, name: true, color: true } },
+      project: { select: { id: true, name: true } },
+    },
   });
   return NextResponse.json({ automations });
 });
@@ -24,6 +27,7 @@ const CreateAutomation = z.object({
   name: z.string().min(1, "חסר שם").max(120),
   trigger: z.enum(["lead_created", "status_changed"]),
   statusId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(),
   channel: z.enum(["email", "sms", "whatsapp"]),
   recipientType: z.enum(["client_users", "agents", "assignee", "custom", "lead"]),
   customRecipients: z.array(z.string().min(1)).max(20).optional(),
@@ -47,6 +51,10 @@ export const POST = handle(async (req) => {
     const st = await prisma.leadStatus.findUnique({ where: { id: body.statusId } });
     if (!st || st.clientId !== clientId) throw new ApiError(400, "סטטוס לא תקין");
   }
+  if (body.projectId) {
+    const pr = await prisma.project.findUnique({ where: { id: body.projectId } });
+    if (!pr || pr.clientId !== clientId) throw new ApiError(400, "פרויקט לא תקין");
+  }
   if (body.mediaKey && body.channel !== "whatsapp") {
     throw new ApiError(400, "צירוף מדיה נתמך רק בערוץ וואטסאפ");
   }
@@ -58,6 +66,7 @@ export const POST = handle(async (req) => {
   const automation = await prisma.automation.create({
     data: {
       clientId,
+      projectId: body.projectId ?? null,
       name: body.name,
       trigger: body.trigger,
       statusId: body.trigger === "status_changed" ? body.statusId : null,

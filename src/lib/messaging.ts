@@ -21,13 +21,16 @@ export interface OutgoingMessage {
   kind?: "reminder" | "automation" | "broadcast" | "system";
   clientId?: string | null;
   leadId?: string | null;
+  // הקשר הפרויקט של הליד — קובע את מופע הוואטסאפ הייעודי כש-viaClientWa דלוק
+  // (פרויקט → לקוח). אופציונלי; בלי פרויקט נופלים ישירות למופע הלקוח.
+  projectId?: string | null;
   broadcastId?: string | null;
   automationId?: string | null;
   // מדיה מצורפת (וואטסאפ בלבד): מפתח R2 — נשלח כקובץ עם ה-body ככיתוב.
   mediaKey?: string | null;
   mediaName?: string | null;
-  // וואטסאפ מהמופע הייעודי של הלקוח (Green API של הלקוח) — ללא נפילה חזרה
-  // למופע הסוכנות: אם ללקוח אין מופע מחובר, ההודעה נכשלת עם שגיאה ברורה.
+  // וואטסאפ מהמופע הייעודי (Green API של הפרויקט ואם אין — של הלקוח) — ללא
+  // נפילה למופע הסוכנות: אם אין מופע מחובר, ההודעה נכשלת עם שגיאה ברורה.
   viaClientWa?: boolean;
 }
 
@@ -223,15 +226,18 @@ export async function sendMessage(msg: OutgoingMessage): Promise<{
       return sendEmail(msg.to, msg.subject ?? "עדכון מהמערכת", msg.body);
     }
     if (msg.channel === "sms") return sendSms(msg.to, msg.body);
-    // וואטסאפ: הודעות ללקוח הפונה יוצאות מהמופע של הלקוח בלבד (viaClientWa).
+    // וואטסאפ: הודעות ללקוח הפונה יוצאות מהמופע הייעודי לפי הסדר פרויקט → לקוח
+    // (ללא נפילה למספר הסוכנות) — זהה למדיניות המענה האוטומטי ל"אין מענה".
     let creds: { id: string; token: string } | null = null;
     if (msg.viaClientWa) {
       if (!msg.clientId) throw new Error("חסר לקוח לשליחה מהמופע הייעודי");
-      const { clientWaCreds } = await import("./whatsapp");
-      creds = await clientWaCreds(msg.clientId);
+      const { clientWaCreds, projectWaCreds } = await import("./whatsapp");
+      creds =
+        (msg.projectId ? await projectWaCreds(msg.projectId) : null) ??
+        (await clientWaCreds(msg.clientId));
       if (!creds) {
         throw new Error(
-          "ללקוח אין מופע וואטסאפ מחובר (הגדרות לקוח ⟵ אינטגרציות ⟵ וואטסאפ ייעודי) — ההודעה לא נשלחה"
+          "לא מחובר מופע וואטסאפ לפרויקט או ללקוח — ההודעה לא נשלחה"
         );
       }
     }

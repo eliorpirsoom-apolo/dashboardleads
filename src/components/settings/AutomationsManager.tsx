@@ -18,15 +18,22 @@ interface Automation {
   leadKind: string | null;
   mediaKey: string | null;
   mediaName: string | null;
+  mediaMime: string | null;
   cooldownHours: number | null;
   active: boolean;
   status: { id: string; name: string; color: string } | null;
+  project: { id: string; name: string } | null;
 }
 
 interface StatusOpt {
   id: string;
   name: string;
   color: string;
+}
+
+interface ProjectOpt {
+  id: string;
+  name: string;
 }
 
 const CHANNEL_LABELS: Record<string, string> = {
@@ -46,21 +53,36 @@ const LEAD_KIND_LABELS: Record<string, string> = {
   form: "רק טפסים ודפי נחיתה",
 };
 
+// customRecipients נשמר כ-JSON במסד; במודאל עורכים אותו כמחרוזת מופרדת בפסיקים.
+function parseCustomRecipients(json: string | null): string {
+  if (!json) return "";
+  try {
+    const arr = JSON.parse(json);
+    return Array.isArray(arr) ? arr.join(", ") : "";
+  } catch {
+    return "";
+  }
+}
+
 export default function AutomationsManager({ clientId }: { clientId: string }) {
   const [automations, setAutomations] = useState<Automation[]>([]);
   const [statuses, setStatuses] = useState<StatusOpt[]>([]);
+  const [projects, setProjects] = useState<ProjectOpt[]>([]);
   const [collapsed, toggleCollapse] = useCollapse("client-automations");
   const [showCreate, setShowCreate] = useState(false);
+  const [editing, setEditing] = useState<Automation | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [a, s] = await Promise.all([
+      const [a, s, pr] = await Promise.all([
         api<{ automations: Automation[] }>(`/api/automations?clientId=${clientId}`),
         api<{ statuses: StatusOpt[] }>(`/api/statuses?clientId=${clientId}`),
+        api<{ projects: ProjectOpt[] }>(`/api/projects?clientId=${clientId}`),
       ]);
       setAutomations(a.automations);
       setStatuses(s.statuses);
+      setProjects(pr.projects);
     } catch (e: any) {
       setError(e.message);
     }
@@ -113,6 +135,7 @@ export default function AutomationsManager({ clientId }: { clientId: string }) {
             </Chip>
             <Chip color="#22d3ee">{CHANNEL_LABELS[a.channel]}</Chip>
             <span className="text-xs text-slate-500">{RECIPIENT_LABELS[a.recipientType]}</span>
+            {a.project ? <Chip color="#34d399">📁 {a.project.name}</Chip> : null}
             {a.leadKind ? <Chip color="#f59e0b">{LEAD_KIND_LABELS[a.leadKind]}</Chip> : null}
             {a.mediaKey ? (
               <Chip color="#a78bfa">🎬 {a.mediaName ?? "מדיה מצורפת"}</Chip>
@@ -123,6 +146,9 @@ export default function AutomationsManager({ clientId }: { clientId: string }) {
               </span>
             ) : null}
             <div className="mr-auto flex gap-1">
+              <button onClick={() => setEditing(a)} className="rounded p-1.5 text-slate-500 hover:text-[#3a5bd9]" title="עריכה">
+                <Icon name="edit" className="h-4 w-4" />
+              </button>
               <button onClick={() => toggle(a)} className="rounded p-1.5 text-slate-500 hover:text-amber-700" title={a.active ? "כיבוי" : "הפעלה"}>
                 <Icon name={a.active ? "x" : "check"} className="h-4 w-4" />
               </button>
@@ -140,13 +166,19 @@ export default function AutomationsManager({ clientId }: { clientId: string }) {
       </div>
       </>)}
 
-      {showCreate ? (
+      {showCreate || editing ? (
         <AutomationModal
           clientId={clientId}
           statuses={statuses}
-          onClose={() => setShowCreate(false)}
+          projects={projects}
+          editing={editing}
+          onClose={() => {
+            setShowCreate(false);
+            setEditing(null);
+          }}
           onSaved={() => {
             setShowCreate(false);
+            setEditing(null);
             load();
           }}
         />
@@ -158,26 +190,39 @@ export default function AutomationsManager({ clientId }: { clientId: string }) {
 function AutomationModal({
   clientId,
   statuses,
+  projects,
+  editing,
   onClose,
   onSaved,
 }: {
   clientId: string;
   statuses: StatusOpt[];
+  projects: ProjectOpt[];
+  editing: Automation | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [form, setForm] = useState({
-    name: "",
-    trigger: "lead_created",
-    statusId: "",
-    channel: "email",
-    recipientType: "client_users",
-    customRecipients: "",
-    template: "ליד חדש: {{name}} · {{phone}}\nקמפיין: {{campaign}}",
-    leadKind: "",
-    cooldownHours: "",
+    name: editing?.name ?? "",
+    trigger: editing?.trigger ?? "lead_created",
+    statusId: editing?.status?.id ?? "",
+    projectId: editing?.project?.id ?? "",
+    channel: editing?.channel ?? "email",
+    recipientType: editing?.recipientType ?? "client_users",
+    customRecipients: parseCustomRecipients(editing?.customRecipients ?? null),
+    template: editing?.template ?? "ליד חדש: {{name}} · {{phone}}\nקמפיין: {{campaign}}",
+    leadKind: editing?.leadKind ?? "",
+    cooldownHours: editing?.cooldownHours != null ? String(editing.cooldownHours) : "",
   });
-  const [media, setMedia] = useState<{ key: string; name: string; mime: string } | null>(null);
+  const [media, setMedia] = useState<{ key: string; name: string; mime: string } | null>(
+    editing?.mediaKey
+      ? {
+          key: editing.mediaKey,
+          name: editing.mediaName ?? "מדיה מצורפת",
+          mime: editing.mediaMime ?? "application/octet-stream",
+        }
+      : null
+  );
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -238,28 +283,30 @@ function AutomationModal({
     e.preventDefault();
     setBusy(true);
     setError("");
+    const payload = {
+      name: form.name,
+      trigger: form.trigger,
+      statusId: form.trigger === "status_changed" ? form.statusId : null,
+      projectId: form.projectId || null,
+      channel: form.channel,
+      recipientType: form.recipientType,
+      customRecipients:
+        form.recipientType === "custom"
+          ? form.customRecipients.split(",").map((s) => s.trim()).filter(Boolean)
+          : undefined,
+      template: form.template,
+      leadKind: form.trigger === "lead_created" && form.leadKind ? form.leadKind : null,
+      mediaKey: form.channel === "whatsapp" && media ? media.key : null,
+      mediaName: form.channel === "whatsapp" && media ? media.name : null,
+      mediaMime: form.channel === "whatsapp" && media ? media.mime : null,
+      cooldownHours: form.cooldownHours ? Number(form.cooldownHours) : null,
+    };
     try {
-      await api("/api/automations", {
-        method: "POST",
-        json: {
-          clientId,
-          name: form.name,
-          trigger: form.trigger,
-          statusId: form.trigger === "status_changed" ? form.statusId : null,
-          channel: form.channel,
-          recipientType: form.recipientType,
-          customRecipients:
-            form.recipientType === "custom"
-              ? form.customRecipients.split(",").map((s) => s.trim()).filter(Boolean)
-              : undefined,
-          template: form.template,
-          leadKind: form.trigger === "lead_created" && form.leadKind ? form.leadKind : null,
-          mediaKey: form.channel === "whatsapp" && media ? media.key : null,
-          mediaName: form.channel === "whatsapp" && media ? media.name : null,
-          mediaMime: form.channel === "whatsapp" && media ? media.mime : null,
-          cooldownHours: form.cooldownHours ? Number(form.cooldownHours) : null,
-        },
-      });
+      if (editing) {
+        await api(`/api/automations/${editing.id}`, { method: "PATCH", json: payload });
+      } else {
+        await api("/api/automations", { method: "POST", json: { clientId, ...payload } });
+      }
       onSaved();
     } catch (e: any) {
       setError(e.message);
@@ -269,7 +316,7 @@ function AutomationModal({
   }
 
   return (
-    <Modal title="אוטומציה חדשה" onClose={onClose}>
+    <Modal title={editing ? "עריכת אוטומציה" : "אוטומציה חדשה"} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <Field label="שם">
@@ -295,6 +342,22 @@ function AutomationModal({
             <div />
           )}
         </div>
+        <Field
+          label="פרויקט"
+          hint="האוטומציה תרוץ רק על לידים של הפרויקט שנבחר. ריק = כל הפרויקטים של הלקוח."
+        >
+          <Select
+            value={form.projectId}
+            onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+          >
+            <option value="">כל הפרויקטים</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="ערוץ">
             <Select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
@@ -401,7 +464,7 @@ function AutomationModal({
         </Field>
         <div className="mt-2 flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>ביטול</Button>
-          <Button type="submit" disabled={busy || uploading}>{busy ? "שומר…" : "יצירה"}</Button>
+          <Button type="submit" disabled={busy || uploading}>{busy ? "שומר…" : editing ? "שמירה" : "יצירה"}</Button>
         </div>
       </form>
     </Modal>

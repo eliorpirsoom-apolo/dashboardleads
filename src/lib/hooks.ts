@@ -248,16 +248,7 @@ async function fireAutomations(
   leadId: string,
   statusId: string | null
 ): Promise<void> {
-  const automations = await prisma.automation.findMany({
-    where: {
-      clientId,
-      trigger,
-      active: true,
-      ...(trigger === "status_changed" ? { statusId } : {}),
-    },
-  });
-  if (automations.length === 0) return;
-
+  // טוענים קודם את הליד — צריך את הפרויקט שלו כדי לסנן אוטומציות פר-פרויקט.
   const lead = await prisma.lead.findUnique({
     where: { id: leadId },
     include: {
@@ -269,6 +260,19 @@ async function fireAutomations(
     },
   });
   if (!lead) return;
+
+  const automations = await prisma.automation.findMany({
+    where: {
+      clientId,
+      trigger,
+      active: true,
+      ...(trigger === "status_changed" ? { statusId } : {}),
+      // פר-פרויקט: אוטומציה כללית (projectId=null) או כזו של הפרויקט של הליד.
+      OR: [{ projectId: null }, { projectId: lead.projectId }],
+    },
+  });
+  if (automations.length === 0) return;
+
   const isCallLead = lead.source?.kind === "call";
 
   const vars = {
@@ -329,10 +333,12 @@ async function fireAutomations(
         kind: "automation",
         clientId,
         leadId,
+        // הקשר הפרויקט — כדי שהודעה ללקוח הפונה תצא ממופע הפרויקט (פרויקט → לקוח).
+        projectId: lead.projectId,
         automationId: auto.id,
         mediaKey: auto.channel === "whatsapp" ? auto.mediaKey : null,
         mediaName: auto.channel === "whatsapp" ? auto.mediaName : null,
-        // הודעה ללקוח הפונה עצמו — יוצאת מהמופע הייעודי של הלקוח, לא של הסוכנות.
+        // הודעה ללקוח הפונה עצמו — יוצאת מהמופע הייעודי (פרויקט → לקוח), לא מהסוכנות.
         viaClientWa: auto.recipientType === "lead",
       });
     }

@@ -1055,6 +1055,7 @@ model Project {
   whatsappInstance WhatsappInstance?
   dailyAdSpend     DailyAdSpend[]
   campaignMaps     CampaignProjectMap[]
+  automations      Automation[]
 
   @@unique([clientId, name])
   @@index([clientId])
@@ -1486,6 +1487,9 @@ model Automation {
   id               String      @id @default(cuid())
   client           Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
   clientId         String
+  // פר-פרויקט: null = כל הפרויקטים של הלקוח; אחרת רצה רק על לידים של הפרויקט הזה.
+  project          Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId        String?
   name             String
   trigger          String // "lead_created" | "status_changed"
   status           LeadStatus? @relation(fields: [statusId], references: [id], onDelete: Cascade)
@@ -1504,6 +1508,7 @@ model Automation {
   updatedAt        DateTime    @updatedAt
 
   @@index([clientId, trigger])
+  @@index([projectId])
 }
 
 // נוסח הודעה שמור לשימוש חוזר בתפוצה ובאוטומציות.
