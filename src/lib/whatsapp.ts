@@ -43,6 +43,17 @@ export async function clientWaCreds(clientId: string): Promise<WaCreds | null> {
   return null;
 }
 
+// מופע וואטסאפ ייעודי של פרויקט (ProjectWhatsapp). הודעות ללידים של הפרויקט
+// יוצאות מהמספר של הפרויקט; אם לא הוגדר — נופלים למופע של הלקוח.
+export async function projectWaCreds(projectId: string): Promise<WaCreds | null> {
+  const row = await prisma.projectWhatsapp.findUnique({
+    where: { projectId },
+    select: { waStatus: true, waInstanceId: true, waApiToken: true },
+  });
+  if (!row || row.waStatus !== "connected" || !row.waInstanceId || !row.waApiToken) return null;
+  return { id: String(row.waInstanceId), token: String(row.waApiToken) };
+}
+
 // שליחת הודעת וואטסאפ דרך Green API. מחזיר את idMessage לשמירה/דדופ.
 // creds אופציונלי — מופע ייעודי (פר לקוח); ברירת מחדל: משתני הסביבה.
 export async function sendWhatsappRaw(

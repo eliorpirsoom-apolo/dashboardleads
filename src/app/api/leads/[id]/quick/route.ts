@@ -59,6 +59,13 @@ export const POST = handle(async (req, { params }: { params: { id: string } }) =
       note: "☎️ חייגתי — אין מענה",
     });
     await markLeadHandled(lead.id); // ניסיון חיוג = הליד טופל (עוצר את טיימר המענה)
+    // מענה אוטומטי לליד (פעם אחת לליד) — לא מפיל את הפעולה אם השליחה נכשלת.
+    try {
+      const { maybeAutoReplyUnanswered } = await import("@/lib/leadAlerts");
+      await maybeAutoReplyUnanswered(lead.id);
+    } catch (e) {
+      console.error("[no-answer-reply]", e);
+    }
   } else {
     await recordActivity(lead.id, user.name, "call_attempt", {
       note: "מועד החזרה לליד נדחה",
