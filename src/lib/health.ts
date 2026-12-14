@@ -552,10 +552,10 @@ async function sendHealthAlert(problems: HealthResult[], resolved: string[]): Pr
 // סריקה עצמאית עם שובר-קאש (&_ts=) — מזהה גם רגרסיה של קאש שהמשיכה עצמה
 // עיוורת לה, כי היא קוראת דרך אותו צינור. עד 100 לידים אחרונים לכל טופס.
 async function checkMetaReconciliation(): Promise<HealthResult[]> {
-  const { findMissingLeadIds } = await import("./integrations/metaLeads");
+  const { findMissingLeadIds, parseRouting } = await import("./integrations/metaLeads");
   const pages = await prisma.metaPage.findMany({
     where: { active: true },
-    select: { id: true, clientId: true, pageId: true, pageName: true, pageToken: true },
+    select: { id: true, clientId: true, pageId: true, pageName: true, pageToken: true, routing: true, routedOnly: true },
   });
   const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
   const out: HealthResult[] = [];
@@ -574,8 +574,13 @@ async function checkMetaReconciliation(): Promise<HealthResult[]> {
           }
           return { status: "warn" as HealthStatus, detail: "שליפת הטפסים ממטא נכשלה — לא ניתן להשוות" };
         }
+        // רק טפסים שאכן נקלטים: במצב routedOnly טופס ללא כלל ניתוב מדולג
+        // בכוונה (resolveTokenForForm מחזיר null) — אין להחשיב את הלידים שלו
+        // כ"חסרים ב-CRM", אחרת כל לקוח "רק מנותבים" מקבל התראת שווא.
+        const routedForms = new Set(parseRouting(p.routing).map((r) => r.formId));
         const ids: string[] = [];
         for (const form of formsData.data ?? []) {
+          if (p.routedOnly && !routedForms.has(String(form.id))) continue;
           const res = await fetch(
             `${GRAPH}/${form.id}/leads?fields=id,created_time,field_data&limit=100&access_token=${encodeURIComponent(p.pageToken)}${bust}`,
             { cache: "no-store" }
@@ -614,7 +619,7 @@ async function checkUnroutedForms(): Promise<HealthResult[]> {
   const { listPageForms, parseRouting } = await import("./integrations/metaLeads");
   const pages = await prisma.metaPage.findMany({
     where: { active: true },
-    select: { id: true, clientId: true, pageId: true, pageName: true, projectId: true, routing: true },
+    select: { id: true, clientId: true, pageId: true, pageName: true, projectId: true, routing: true, routedOnly: true },
   });
   const out: HealthResult[] = [];
   for (const p of pages) {
@@ -632,6 +637,13 @@ async function checkUnroutedForms(): Promise<HealthResult[]> {
         const routed = new Set(parseRouting(p.routing).map((r) => r.formId));
         const active = forms.filter((f) => f.status === "ACTIVE");
         const unrouted = active.filter((f) => !routed.has(f.id));
+        // מצב "רק טפסים מנותבים": טפסים ללא כלל מדולגים בכוונה — לא תקלת כיסוי.
+        if (p.routedOnly) {
+          return {
+            status: "ok" as HealthStatus,
+            detail: `${active.length} טפסים פעילים · ${routed.size} מנותבים (מצב "רק טפסים מנותבים" — השאר מדולגים בכוונה)`,
+          };
+        }
         // יש ברירת מחדל (פרויקט) → טופס לא-מנותב עדיין מגיע לפרויקט; תקין.
         if (p.projectId || unrouted.length === 0) {
           return {
