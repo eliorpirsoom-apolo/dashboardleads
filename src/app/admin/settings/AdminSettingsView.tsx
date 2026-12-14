@@ -9,6 +9,7 @@ import Modal from "@/components/Modal";
 import MaterialTemplatesManager from "@/components/settings/MaterialTemplatesManager";
 import DefaultStatusesEditor from "@/components/settings/DefaultStatusesEditor";
 import TaskAgentCard from "@/components/settings/TaskAgentCard";
+import WhatsappInstancesCard from "@/components/settings/WhatsappInstancesCard";
 import { useCollapse, CollapseBtn } from "@/components/settings/Collapse";
 
 interface AdminUser {
@@ -212,6 +213,7 @@ export default function AdminSettingsView({ isManager = false }: { isManager?: b
         {cWa ? null : (
           <div className="flex flex-col gap-3">
             <WhatsAppCard onSubChanged={load} />
+            {isManager ? <WhatsappInstancesCard /> : null}
             <LeadChatCard />
             <WhatsappBroadcastCard />
             <TaskAgentCard />

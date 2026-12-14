@@ -294,6 +294,7 @@ model Client {
   socialThreads     SocialThread[]
   socialKnowledge   SocialKnowledge?
   socialPosts       SocialPost[]
+  whatsappInstance  WhatsappInstance?
 
   @@index([name])
   @@index([type])
@@ -1051,6 +1052,7 @@ model Project {
   brief            ProjectBrief?
   report           ProjectReport?
   whatsapp         ProjectWhatsapp?
+  whatsappInstance WhatsappInstance?
   dailyAdSpend     DailyAdSpend[]
   campaignMaps     CampaignProjectMap[]
 
@@ -1096,6 +1098,29 @@ model ProjectReport {
 // מופע וואטסאפ ייעודי של פרויקט (Green API) + מענה אוטומטי לליד שלא נענה.
 // ההודעה יוצאת מהמספר של הפרויקט כדי שהליד יראה את מספר הפרויקט/המפתח.
 // רשומה אחת לכל פרויקט (1:1).
+// מרשם מופעי הוואטסאפ המרכזי — מופע Green API אחד לכל לקוח / פרויקט. מקור
+// האמת החדש לפענוח "מאיזה מופע שולחים". מופע הסוכנות נשאר במשתני הסביבה.
+// (scope="agency" שמור לעתיד — כרגע מאוכלס רק client/project.)
+model WhatsappInstance {
+  id         String   @id @default(cuid())
+  scope      String // "agency" | "client" | "project"
+  client     Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId   String?  @unique
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId  String?  @unique
+  idInstance String
+  apiToken   String
+  status     String   @default("disconnected") // "disconnected" | "connected" | "error"
+  label      String?
+  phone      String? // מספר הוואטסאפ של המופע (best-effort)
+  lastError  String?
+  expiresOn  String? // תפוגת מנוי Green API (YYYY-MM-DD) — ידני, פר-מופע
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([idInstance])
+}
+
 model ProjectWhatsapp {
   id              String   @id @default(cuid())
   project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)

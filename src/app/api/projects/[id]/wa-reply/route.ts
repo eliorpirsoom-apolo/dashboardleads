@@ -3,16 +3,13 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handle, readJson, ApiError } from "@/lib/api";
 import { requireManager } from "@/lib/permissions";
-import { projectWaCreds, clientWaCreds, sendWhatsappRaw } from "@/lib/whatsapp";
+import { sendWhatsappRaw } from "@/lib/whatsapp";
+import { resolveWaInstance, clientWaCreds, getInstanceSettings, applyStandardWebhook, putWaInstance, disconnectWaInstance } from "@/lib/wa/instances";
 import { renderTemplate } from "@/lib/messaging";
 import { DEFAULT_NO_ANSWER_TEXT } from "@/lib/leadAlerts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
-
-function gaBase(): string {
-  return (process.env.GREENAPI_API_URL || "https://api.green-api.com").replace(/\/$/, "");
-}
 
 async function loadProject(id: string) {
   const project = await prisma.project.findUnique({
@@ -84,42 +81,25 @@ export const POST = handle(async (req, { params }: { params: { id: string } }) =
     const idInstance = (b.idInstance || "").trim();
     const apiToken = (b.apiToken || "").trim();
     if (!idInstance || !apiToken) throw new ApiError(400, "חסרים idInstance או apiToken");
-    const base = gaBase();
-    // אימות הפרטים מול Green API.
-    const check = await fetch(`${base}/waInstance${idInstance}/getSettings/${apiToken}`).catch(() => null);
-    if (!check || !check.ok) {
-      const status = check ? check.status : "אין תגובה";
+    // אימות הפרטים מול Green API (היגיון משותף ב-lib/wa/instances).
+    const settings = await getInstanceSettings(idInstance, apiToken);
+    if (!settings) {
       await prisma.projectWhatsapp.upsert({
         where: { projectId: project.id },
-        create: { projectId: project.id, waStatus: "disconnected", waLastError: `Green API ${status}` },
-        update: { waStatus: "disconnected", waLastError: `Green API ${status}` },
+        create: { projectId: project.id, waStatus: "disconnected", waLastError: "Green API לא נגיש / פרטים שגויים" },
+        update: { waStatus: "disconnected", waLastError: "Green API לא נגיש / פרטים שגויים" },
       });
-      throw new ApiError(400, `פרטי החיבור לא תקינים (Green API ${status}) — בדקו idInstance/apiToken`);
+      throw new ApiError(400, "פרטי החיבור לא תקינים — בדקו idInstance/apiToken");
     }
     // כיוון ה-webhook הנכנס אל המערכת — כדי שתשובות הלידים ייקלטו (לפי מספר הטלפון).
-    const secret = process.env.GREENAPI_WEBHOOK_TOKEN;
-    if (secret) {
-      const appUrl = process.env.APP_BASE_URL || "https://dashboard-leads-apollo13.vercel.app";
-      await fetch(`${base}/waInstance${idInstance}/setSettings/${apiToken}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          webhookUrl: `${appUrl}/api/webhooks/greenapi`,
-          webhookUrlToken: secret,
-          incomingWebhook: "yes",
-          stateWebhook: "no",
-          outgoingWebhook: "no",
-          outgoingAPIMessageWebhook: "no",
-          outgoingMessageWebhook: "no",
-          pollMessageWebhook: "no",
-        }),
-      }).catch(() => {});
-    }
+    await applyStandardWebhook(idInstance, apiToken);
     const row = await prisma.projectWhatsapp.upsert({
       where: { projectId: project.id },
       create: { projectId: project.id, waInstanceId: idInstance, waApiToken: apiToken, waStatus: "connected" },
       update: { waInstanceId: idInstance, waApiToken: apiToken, waStatus: "connected", waLastError: null },
     });
+    // כתיבה למרשם המרכזי (מקור האמת החדש) — לצד הכתיבה ל-ProjectWhatsapp.
+    await putWaInstance({ scope: "project", projectId: project.id, idInstance, apiToken });
     return NextResponse.json({ ok: true, waStatus: row.waStatus, waInstanceId: row.waInstanceId });
   }
 
@@ -129,13 +109,14 @@ export const POST = handle(async (req, { params }: { params: { id: string } }) =
       create: { projectId: project.id, waStatus: "disconnected" },
       update: { waInstanceId: null, waApiToken: null, waStatus: "disconnected", waLastError: null },
     });
+    await disconnectWaInstance({ projectId: project.id });
     return NextResponse.json({ ok: true, waStatus: "disconnected" });
   }
 
   // action === "test" — שליחת הודעת בדיקה בנוסח המוגדר, למספר שהוזן.
   const to = (b.to || "").trim();
   if (!to) throw new ApiError(400, "חסר מספר לבדיקה");
-  const creds = (await projectWaCreds(project.id)) ?? (await clientWaCreds(project.clientId));
+  const creds = await resolveWaInstance({ projectId: project.id, clientId: project.clientId });
   if (!creds) throw new ApiError(400, "אין מופע וואטסאפ מחובר לפרויקט (ולא ללקוח) — חברו מופע קודם");
   const row = await prisma.projectWhatsapp.findUnique({
     where: { projectId: project.id },

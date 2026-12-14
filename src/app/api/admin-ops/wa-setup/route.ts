@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handle, requireAdmin, ApiError } from "@/lib/api";
 import { whatsappConfigured } from "@/lib/whatsapp";
+import { standardWebhookSettings } from "@/lib/wa/instances";
 
 export const dynamic = "force-dynamic";
 
@@ -82,16 +83,7 @@ export const POST = handle(async () => {
   const res = await fetch(`${base()}/waInstance${id}/setSettings/${token}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      webhookUrl,
-      webhookUrlToken: secret,
-      incomingWebhook: "yes",
-      stateWebhook: "no",
-      outgoingWebhook: "no",
-      outgoingAPIMessageWebhook: "no",
-      outgoingMessageWebhook: "no",
-      pollMessageWebhook: "no",
-    }),
+    body: JSON.stringify(standardWebhookSettings()),
   });
   const text = await res.text();
   if (!res.ok) throw new ApiError(502, `Green API setSettings ${res.status}: ${text.slice(0, 200)}`);

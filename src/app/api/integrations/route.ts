@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { emailConfigured, smsConfigured, whatsappConfigured } from "@/lib/messaging";
 import { googleEnabled } from "@/lib/google";
 import { r2Configured } from "@/lib/storage";
+import { getInstanceSettings, applyStandardWebhook, putWaInstance } from "@/lib/wa/instances";
 
 export const dynamic = "force-dynamic";
 
@@ -61,29 +62,13 @@ export const POST = handle(async (req) => {
     const idInstance = (body.config?.idInstance || "").trim();
     const apiToken = (body.config?.apiToken || "").trim();
     if (!idInstance || !apiToken) throw new ApiError(400, "חסרים idInstance או apiToken");
-    const base = (process.env.GREENAPI_API_URL || "https://api.green-api.com").replace(/\/$/, "");
-    const check = await fetch(`${base}/waInstance${idInstance}/getSettings/${apiToken}`);
-    if (!check.ok) {
-      throw new ApiError(400, `פרטי החיבור לא תקינים (Green API ${check.status}) — בדקו idInstance/apiToken`);
+    const settings = await getInstanceSettings(idInstance, apiToken);
+    if (!settings) {
+      throw new ApiError(400, "פרטי החיבור לא תקינים — בדקו idInstance/apiToken");
     }
-    const secret = process.env.GREENAPI_WEBHOOK_TOKEN;
-    if (secret) {
-      const appUrl = process.env.APP_BASE_URL || "https://dashboard-leads-apollo13.vercel.app";
-      await fetch(`${base}/waInstance${idInstance}/setSettings/${apiToken}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          webhookUrl: `${appUrl}/api/webhooks/greenapi`,
-          webhookUrlToken: secret,
-          incomingWebhook: "yes",
-          stateWebhook: "no",
-          outgoingWebhook: "no",
-          outgoingAPIMessageWebhook: "no",
-          outgoingMessageWebhook: "no",
-          pollMessageWebhook: "no",
-        }),
-      }).catch(() => {});
-    }
+    await applyStandardWebhook(idInstance, apiToken);
+    // כתיבה למרשם המרכזי (כדי שמסך החיבורים ישקף את המופע).
+    await putWaInstance({ scope: "client", clientId: body.clientId, idInstance, apiToken });
   }
 
   const integration = await prisma.integration.upsert({

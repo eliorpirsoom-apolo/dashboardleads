@@ -1,6 +1,15 @@
 import { prisma } from "./prisma";
 import { sendMessage } from "./messaging";
 import { maybeHandleTaskAgent, maybeHandleGroupAgent, getTaskAgentConfig } from "./taskAgent";
+import {
+  clientWaCreds,
+  projectWaCreds,
+  resolveWaInstance,
+  agencyWaCreds,
+  resolveScopeByInstance,
+  allPollableInstances,
+  type WaCreds,
+} from "./wa/instances";
 
 const APP_URL = process.env.APP_BASE_URL || "https://dashboard-leads-apollo13.vercel.app";
 
@@ -20,39 +29,10 @@ export function whatsappConfigured(): boolean {
   return Boolean(process.env.GREENAPI_ID_INSTANCE && process.env.GREENAPI_API_TOKEN);
 }
 
-// פרטי חיבור Green API — מופע ייעודי (למשל של לקוח) או ברירת המחדל של הסוכנות.
-export interface WaCreds {
-  id: string;
-  token: string;
-}
-
-// מופע וואטסאפ ייעודי של לקוח (Integration kind="whatsapp"), אם הוגדר וחובר.
-// הלידים של הלקוח משוחחים דרך המספר שלו; אחרת — המספר של הסוכנות.
-export async function clientWaCreds(clientId: string): Promise<WaCreds | null> {
-  const row = await prisma.integration.findUnique({
-    where: { clientId_kind: { clientId, kind: "whatsapp" } },
-    select: { status: true, config: true },
-  });
-  if (!row || row.status !== "connected" || !row.config) return null;
-  try {
-    const cfg = JSON.parse(row.config);
-    if (cfg.idInstance && cfg.apiToken) return { id: String(cfg.idInstance), token: String(cfg.apiToken) };
-  } catch {
-    /* config פגום — נופלים לברירת המחדל */
-  }
-  return null;
-}
-
-// מופע וואטסאפ ייעודי של פרויקט (ProjectWhatsapp). הודעות ללידים של הפרויקט
-// יוצאות מהמספר של הפרויקט; אם לא הוגדר — נופלים למופע של הלקוח.
-export async function projectWaCreds(projectId: string): Promise<WaCreds | null> {
-  const row = await prisma.projectWhatsapp.findUnique({
-    where: { projectId },
-    select: { waStatus: true, waInstanceId: true, waApiToken: true },
-  });
-  if (!row || row.waStatus !== "connected" || !row.waInstanceId || !row.waApiToken) return null;
-  return { id: String(row.waInstanceId), token: String(row.waApiToken) };
-}
+// פרטי חיבור + פענוח מופע מרוכזים ב-lib/wa/instances (שכבת המופעים המרכזית).
+// מיוצאים כאן מחדש לתאימות-לאחור — קוד קיים מייבא אותם מ-@/lib/whatsapp.
+export { clientWaCreds, projectWaCreds, resolveWaInstance, agencyWaCreds };
+export type { WaCreds };
 
 // שליחת הודעת וואטסאפ דרך Green API. מחזיר את idMessage לשמירה/דדופ.
 // creds אופציונלי — מופע ייעודי (פר לקוח); ברירת מחדל: משתני הסביבה.
@@ -265,8 +245,14 @@ export async function resolveLeadByPhone(phone: string): Promise<{
 }
 
 // עיבוד הודעת וואטסאפ נכנסת (מ-Green API): חילוץ, זיהוי לקוח, דדופ ושמירה.
-export async function ingestInboundWhatsapp(payload: any): Promise<{ stored: boolean; reason?: string }> {
+export async function ingestInboundWhatsapp(
+  payload: any,
+  opts?: { receivingInstanceId?: string | null }
+): Promise<{ stored: boolean; reason?: string }> {
   if (payload?.typeWebhook !== "incomingMessageReceived") return { stored: false, reason: "type" };
+  // המופע שקיבל את ההודעה — מהקורא (מנקז-תור) או מתוך ה-payload של Green API.
+  const receivingInstanceId: string | null =
+    opts?.receivingInstanceId || (payload?.instanceData?.idInstance ? String(payload.instanceData.idInstance) : null);
   const chatId: string = payload?.senderData?.chatId || "";
   const isGroup = chatId.endsWith("@g.us");
   const isPrivate = chatId.endsWith("@c.us");
@@ -373,43 +359,65 @@ export async function ingestInboundWhatsapp(payload: any): Promise<{ stored: boo
     // לא איש קשר של לקוח — אולי ליד? משרשרים לשיחת הליד בכרטיס שלו.
     // רק כשהפיצ'ר "וואטסאפ עם לידים" מופעל בהגדרות המשרד.
     const agentCfg = await getTaskAgentConfig();
-    if (!agentCfg.leadChatEnabled) return { stored: false, reason: "lead-chat-off" };
-    const lead = await resolveLeadByPhone(phone);
-    if (!lead) return { stored: false, reason: "no-client" };
-    await prisma.whatsappMessage.create({
-      data: {
-        clientId: lead.clientId,
-        leadId: lead.id,
-        direction: "in",
-        body: (body || "").trim() || (mediaName ?? "[מדיה]"),
-        fromPhone: phone,
-        authorName: payload?.senderData?.senderName || null,
-        waMessageId: idMessage,
-        mediaUrl,
-        mediaName,
-        mediaMime,
-      },
-    });
-    // עדכון המשווק שהליד הגיב — עם צינון 15 דק' לשיחה ערה.
-    if (lead.assignee?.whatsappPhone && lead.assignee.active) {
-      const recentIn = await prisma.whatsappMessage.findFirst({
-        where: {
-          leadId: lead.id,
-          direction: "in",
-          createdAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
-          ...(idMessage ? { waMessageId: { not: idMessage } } : {}),
-        },
-        select: { id: true },
-      });
-      if (!recentIn) {
-        const preview = (body || mediaName || "[מדיה]").slice(0, 120);
-        await sendWhatsappRaw(
-          lead.assignee.whatsappPhone,
-          `💬 ${lead.fullName || phone} הגיב לך בוואטסאפ:\n"${preview}"\n\nהשב מכרטיס הליד במערכת.`
-        ).catch(() => {});
+    if (agentCfg.leadChatEnabled) {
+      const lead = await resolveLeadByPhone(phone);
+      if (lead) {
+        await prisma.whatsappMessage.create({
+          data: {
+            clientId: lead.clientId,
+            leadId: lead.id,
+            direction: "in",
+            body: (body || "").trim() || (mediaName ?? "[מדיה]"),
+            fromPhone: phone,
+            authorName: payload?.senderData?.senderName || null,
+            waMessageId: idMessage,
+            mediaUrl,
+            mediaName,
+            mediaMime,
+          },
+        });
+        // עדכון המשווק שהליד הגיב — עם צינון 15 דק' לשיחה ערה.
+        if (lead.assignee?.whatsappPhone && lead.assignee.active) {
+          const recentIn = await prisma.whatsappMessage.findFirst({
+            where: {
+              leadId: lead.id,
+              direction: "in",
+              createdAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
+              ...(idMessage ? { waMessageId: { not: idMessage } } : {}),
+            },
+            select: { id: true },
+          });
+          if (!recentIn) {
+            const preview = (body || mediaName || "[מדיה]").slice(0, 120);
+            await sendWhatsappRaw(
+              lead.assignee.whatsappPhone,
+              `💬 ${lead.fullName || phone} הגיב לך בוואטסאפ:\n"${preview}"\n\nהשב מכרטיס הליד במערכת.`
+            ).catch(() => {});
+          }
+        }
+        return { stored: true, reason: "lead-chat" };
       }
     }
-    return { stored: true, reason: "lead-chat" };
+    // גיבוי: ההודעה הגיעה למופע ייעודי של לקוח/פרויקט → שיוך ללקוח של אותו מופע,
+    // כדי שלא תאבד (למשל מספר הוואטסאפ של הלקוח עצמו שמקבל פנייה ממספר לא מוכר).
+    const byInst = receivingInstanceId ? await resolveScopeByInstance(receivingInstanceId) : null;
+    if (byInst?.clientId) {
+      await prisma.whatsappMessage.create({
+        data: {
+          clientId: byInst.clientId,
+          direction: "in",
+          body: (body || "").trim() || (mediaName ?? "[מדיה]"),
+          fromPhone: phone,
+          authorName: payload?.senderData?.senderName || null,
+          waMessageId: idMessage,
+          mediaUrl,
+          mediaName,
+          mediaMime,
+        },
+      });
+      return { stored: true, reason: "by-instance" };
+    }
+    return { stored: false, reason: agentCfg.leadChatEnabled ? "no-client" : "lead-chat-off" };
   }
 
   // השהיית התראה: אם התקבלה הודעה נכנסת ב-15 הדק' האחרונות — לא שולחים שוב (שלא יציף בשיחה ערה).
@@ -448,8 +456,9 @@ function gaCreds(): WaCreds {
 }
 
 // מושך התראה אחת מראש התור (לא מוחק). receiveTimeout=5 — long-poll קצר בצד גרין-API.
-export async function receiveNotification(): Promise<{ receiptId: number; body: any } | null> {
-  const { id, token } = gaCreds();
+// creds אופציונלי — מופע מסוים; ברירת מחדל: מופע הסוכנות (משתני סביבה).
+export async function receiveNotification(creds?: WaCreds): Promise<{ receiptId: number; body: any } | null> {
+  const { id, token } = creds ?? gaCreds();
   const res = await fetch(`${gaBase()}/waInstance${id}/receiveNotification/${token}?receiveTimeout=5`);
   if (!res.ok) throw new Error(`receiveNotification HTTP ${res.status}`);
   const j = await res.json().catch(() => null);
@@ -458,45 +467,60 @@ export async function receiveNotification(): Promise<{ receiptId: number; body: 
 }
 
 // מוחק התראה מהתור לפי receiptId (אחרי עיבוד).
-export async function deleteNotification(receiptId: number): Promise<void> {
-  const { id, token } = gaCreds();
+export async function deleteNotification(receiptId: number, creds?: WaCreds): Promise<void> {
+  const { id, token } = creds ?? gaCreds();
   await fetch(`${gaBase()}/waInstance${id}/deleteNotification/${token}/${receiptId}`, { method: "DELETE" });
 }
 
 export interface DrainResult {
   drained: number;
   stored: number;
-  results: { type: string | null; at: string | null; stored?: boolean; reason?: string }[];
+  results: { type: string | null; at: string | null; stored?: boolean; reason?: string; instance?: string }[];
 }
 
-// ניקוז התור: מושך עד max התראות, מזרים כל אחת דרך ingestInboundWhatsapp
-// (אותו עיבוד של ה-webhook; dedup לפי idMessage), ומוחק — עד שהתור ריק.
-// מוחקים גם בכישלון עיבוד כדי שהתראה רעילה לא תחסום את התור שוב.
+// ניקוז התור של כל מופע: הסוכנות + כל מופעי המרשם המחוברים. מושך עד max התראות
+// בסך הכול, מזרים כל אחת דרך ingestInboundWhatsapp (אותו עיבוד כמו ה-webhook;
+// dedup לפי idMessage) עם ה-receivingInstanceId של המופע שממנו נמשכה, ומוחק —
+// עד שהתור ריק. מוחקים גם בכישלון עיבוד כדי שהתראה רעילה לא תחסום את התור שוב.
 export async function drainWhatsappQueue(max = 100): Promise<DrainResult> {
   const cap = Math.min(Math.max(Number(max) || 100, 1), 300);
   const results: DrainResult["results"] = [];
   let stored = 0;
-  for (let i = 0; i < cap; i++) {
-    const item = await receiveNotification();
-    if (!item) break;
-    const b = item.body || {};
-    let ok = false;
-    let reason: string | undefined;
-    try {
-      const r = await ingestInboundWhatsapp(b);
-      ok = r.stored;
-      reason = r.reason;
-    } catch (e: any) {
-      reason = `error: ${String(e?.message || e).slice(0, 120)}`;
+  let budget = cap;
+  const instances = await allPollableInstances();
+  for (const creds of instances) {
+    if (budget <= 0) break;
+    while (budget > 0) {
+      let item: { receiptId: number; body: any } | null;
+      try {
+        item = await receiveNotification(creds);
+      } catch (e: any) {
+        // מופע לא נגיש (טוקן פג/לא תקין) — ממשיכים למופע הבא בלי להפיל את כל הניקוז.
+        results.push({ type: null, at: null, stored: false, reason: `recv-error: ${String(e?.message || e).slice(0, 80)}`, instance: creds.id });
+        break;
+      }
+      if (!item) break;
+      budget--;
+      const b = item.body || {};
+      let ok = false;
+      let reason: string | undefined;
+      try {
+        const r = await ingestInboundWhatsapp(b, { receivingInstanceId: creds.id });
+        ok = r.stored;
+        reason = r.reason;
+      } catch (e: any) {
+        reason = `error: ${String(e?.message || e).slice(0, 120)}`;
+      }
+      await deleteNotification(item.receiptId, creds).catch(() => {});
+      if (ok) stored++;
+      results.push({
+        type: b.typeWebhook ?? null,
+        at: b.timestamp ? new Date(b.timestamp * 1000).toISOString() : null,
+        stored: ok,
+        reason,
+        instance: creds.id,
+      });
     }
-    await deleteNotification(item.receiptId);
-    if (ok) stored++;
-    results.push({
-      type: b.typeWebhook ?? null,
-      at: b.timestamp ? new Date(b.timestamp * 1000).toISOString() : null,
-      stored: ok,
-      reason,
-    });
   }
   return { drained: results.length, stored, results };
 }
