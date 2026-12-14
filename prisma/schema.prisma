@@ -238,6 +238,8 @@ model Client {
   sumitCustomerId Int?
   // מזהה קבוצת הוואטסאפ של הלקוח — לשליחת סיכומי פגישות (מהבוט של המשרד).
   whatsappGroupChatId String?
+  // טוקן ציבורי לצפייה בלוח התוכן הסושיאלי (קישור שיתוף read-only ללקוח). null = אין קישור פעיל.
+  socialShareToken String? @unique
   // Round-robin new leads between the client's sales agents on intake.
   autoAssignLeads Boolean @default(false)
   active       Boolean  @default(true)

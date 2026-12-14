@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handle, requireAdmin, readJson, ApiError } from "@/lib/api";
 import { canAccessAdminModule } from "@/lib/adminModules";
+import { parseMedia, viewMedia } from "@/lib/socialMedia";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ function shape(p: any) {
     tiktok: p.tiktok,
     caption: p.caption,
     note: p.note,
-    mediaUrls: p.mediaUrls,
+    media: viewMedia(parseMedia(p.mediaUrls), `/api/social-content/${p.id}/media`),
     source: p.source,
     permalink: p.permalink,
     createdAt: p.createdAt,
