@@ -55,6 +55,9 @@ export default function ProjectConnections({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
+  const [editingId, setEditingId] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -134,6 +137,34 @@ export default function ProjectConnections({
   async function toggleActive(s: Source) {
     await api(`/api/sources/${s.id}`, { method: "PATCH", json: { active: !s.active } });
     load();
+  }
+
+  function startEdit(s: Source) {
+    setEditingId(s.id);
+    setEditName(s.name);
+    setError("");
+  }
+  function cancelEdit() {
+    setEditingId("");
+    setEditName("");
+  }
+  async function saveEdit(s: Source) {
+    const trimmed = editName.trim();
+    if (!trimmed || trimmed === s.name) {
+      cancelEdit();
+      return;
+    }
+    setEditBusy(true);
+    setError("");
+    try {
+      await api(`/api/sources/${s.id}`, { method: "PATCH", json: { name: trimmed } });
+      cancelEdit();
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setEditBusy(false);
+    }
   }
 
   return (
@@ -237,26 +268,60 @@ export default function ProjectConnections({
                     <div key={s.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Icon name={g.icon} className="h-4 w-4 text-cyan-500" />
-                        <span className="text-sm font-medium text-slate-700">{s.name}</span>
-                        {!s.active ? <Chip color="#f87171">כבוי</Chip> : null}
-                        <span className="text-xs text-slate-500">
-                          {s._count.leads} לידים
-                          {s.lastSeenAt
-                            ? ` · נראה לאחרונה ${formatDateTime(s.lastSeenAt)}`
-                            : " · טרם התקבלו לידים"}
-                        </span>
-                        <div className="mr-auto flex items-center gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => copy(s.token)}>
-                            {copied === s.token ? "הועתק ✓" : "העתקת כתובת"}
-                          </Button>
-                          <button
-                            onClick={() => toggleActive(s)}
-                            className="rounded p-1.5 text-slate-500 hover:text-amber-700"
-                            title={s.active ? "כיבוי" : "הפעלה"}
-                          >
-                            <Icon name={s.active ? "x" : "check"} className="h-4 w-4" />
-                          </button>
-                        </div>
+                        {editingId === s.id ? (
+                          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+                            <Input
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  saveEdit(s);
+                                } else if (e.key === "Escape") {
+                                  cancelEdit();
+                                }
+                              }}
+                              className="h-9 max-w-xs flex-1"
+                            />
+                            <Button size="sm" onClick={() => saveEdit(s)} disabled={editBusy}>
+                              {editBusy ? "שומר…" : "שמירה"}
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={cancelEdit} disabled={editBusy}>
+                              ביטול
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="text-sm font-medium text-slate-700">{s.name}</span>
+                            <button
+                              onClick={() => startEdit(s)}
+                              className="rounded p-1 text-slate-400 hover:text-[#3a5bd9]"
+                              title="עריכת שם החיבור"
+                            >
+                              <Icon name="edit" className="h-3.5 w-3.5" />
+                            </button>
+                            {!s.active ? <Chip color="#f87171">כבוי</Chip> : null}
+                            <span className="text-xs text-slate-500">
+                              {s._count.leads} לידים
+                              {s.lastSeenAt
+                                ? ` · נראה לאחרונה ${formatDateTime(s.lastSeenAt)}`
+                                : " · טרם התקבלו לידים"}
+                            </span>
+                            <div className="mr-auto flex items-center gap-1">
+                              <Button variant="ghost" size="sm" onClick={() => copy(s.token)}>
+                                {copied === s.token ? "הועתק ✓" : "העתקת כתובת"}
+                              </Button>
+                              <button
+                                onClick={() => toggleActive(s)}
+                                className="rounded p-1.5 text-slate-500 hover:text-amber-700"
+                                title={s.active ? "כיבוי" : "הפעלה"}
+                              >
+                                <Icon name={s.active ? "x" : "check"} className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                       <p dir="ltr" className="mt-2 truncate rounded-lg bg-white px-2 py-1 font-mono text-[11px] text-slate-400">
                         {webhookUrl(s.token)}
