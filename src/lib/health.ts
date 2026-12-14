@@ -112,6 +112,8 @@ async function checkCrons(): Promise<HealthResult[]> {
     { id: "reminders", label: "קרון תזכורות", maxMin: 15, sev: "fail" },
     { id: "meta-pull", label: "קרון משיכת לידים מפייסבוק", maxMin: 15, sev: "fail" },
     { id: "transcribe", label: "קרון הקלטות ותמלול", maxMin: 15, sev: "fail" },
+    // Fallback קליטת וואטסאפ (polling) — גיבוי ל-webhook; warn בלבד כי checkGreenApi מכסה את בריאות ה-WA עצמה.
+    { id: "wa-poll", label: "קרון fallback וואטסאפ (polling)", maxMin: 20, sev: "warn", quietUntilFirstRun: true },
     { id: "sumit", label: "קרון סנכרון SUMIT", maxMin: 45, sev: "warn" },
     // גיבוי שבועי (ראשון 05:00) — התראה אם עברו 8 ימים בלי גיבוי מוצלח.
     { id: "backup", label: "גיבוי שבועי ל-R2", maxMin: 8 * 24 * 60, sev: "warn", quietUntilFirstRun: true },

@@ -426,6 +426,70 @@ export async function ingestInboundWhatsapp(payload: any): Promise<{ stored: boo
   return { stored: true };
 }
 
+// --- תור ההתראות של Green API (fallback ל-webhooks שנתקעים) -----------------
+// Green API שומר כל התראה נכנסת בתור (עד 24ש'). כש-webhook מוגדר, ההתראות
+// נמסרות אליו; מה שלא נמסר (webhook נפל/נתקע) נשאר בתור. receiveNotification
+// מושך את ראש התור, deleteNotification מוחק. הקרון /api/cron/wa-poll מנקז את
+// התור כל 5 דק' כגיבוי — dedup לפי idMessage מונע כפילות מול ה-webhook.
+
+function gaCreds(): WaCreds {
+  return { id: process.env.GREENAPI_ID_INSTANCE!, token: process.env.GREENAPI_API_TOKEN! };
+}
+
+// מושך התראה אחת מראש התור (לא מוחק). receiveTimeout=5 — long-poll קצר בצד גרין-API.
+export async function receiveNotification(): Promise<{ receiptId: number; body: any } | null> {
+  const { id, token } = gaCreds();
+  const res = await fetch(`${gaBase()}/waInstance${id}/receiveNotification/${token}?receiveTimeout=5`);
+  if (!res.ok) throw new Error(`receiveNotification HTTP ${res.status}`);
+  const j = await res.json().catch(() => null);
+  if (!j || !j.receiptId) return null;
+  return { receiptId: j.receiptId, body: j.body };
+}
+
+// מוחק התראה מהתור לפי receiptId (אחרי עיבוד).
+export async function deleteNotification(receiptId: number): Promise<void> {
+  const { id, token } = gaCreds();
+  await fetch(`${gaBase()}/waInstance${id}/deleteNotification/${token}/${receiptId}`, { method: "DELETE" });
+}
+
+export interface DrainResult {
+  drained: number;
+  stored: number;
+  results: { type: string | null; at: string | null; stored?: boolean; reason?: string }[];
+}
+
+// ניקוז התור: מושך עד max התראות, מזרים כל אחת דרך ingestInboundWhatsapp
+// (אותו עיבוד של ה-webhook; dedup לפי idMessage), ומוחק — עד שהתור ריק.
+// מוחקים גם בכישלון עיבוד כדי שהתראה רעילה לא תחסום את התור שוב.
+export async function drainWhatsappQueue(max = 100): Promise<DrainResult> {
+  const cap = Math.min(Math.max(Number(max) || 100, 1), 300);
+  const results: DrainResult["results"] = [];
+  let stored = 0;
+  for (let i = 0; i < cap; i++) {
+    const item = await receiveNotification();
+    if (!item) break;
+    const b = item.body || {};
+    let ok = false;
+    let reason: string | undefined;
+    try {
+      const r = await ingestInboundWhatsapp(b);
+      ok = r.stored;
+      reason = r.reason;
+    } catch (e: any) {
+      reason = `error: ${String(e?.message || e).slice(0, 120)}`;
+    }
+    await deleteNotification(item.receiptId);
+    if (ok) stored++;
+    results.push({
+      type: b.typeWebhook ?? null,
+      at: b.timestamp ? new Date(b.timestamp * 1000).toISOString() : null,
+      stored: ok,
+      reason,
+    });
+  }
+  return { drained: results.length, stored, results };
+}
+
 // טלפון הוואטסאפ של לקוח (איש קשר, או המשתמש הפעיל הראשון עם טלפון).
 export async function clientWhatsappPhone(clientId: string): Promise<string | null> {
   const client = await prisma.client.findUnique({

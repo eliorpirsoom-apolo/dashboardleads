@@ -19,6 +19,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/wa-poll",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/sumit",
       "schedule": "*/15 * * * *"
     },
