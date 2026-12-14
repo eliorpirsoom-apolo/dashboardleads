@@ -463,31 +463,45 @@ export default function StudioTaskDrawer({
     }
   }
 
-  // הורדת קבוצת תוצרים — השרת אורז ל-ZIP אחד ומחזיר קובץ להורדה.
+  // הורדת קבוצת תוצרים — השרת אורז ל-ZIP. ב-R2 מוחזר URL חתום (הורדה ישירות
+  // מ-R2, בלי תקרת-גודל התגובה של הפונקציה); מקומית מוחזר הקובץ עצמו (blob).
   async function downloadZip(ids: string[]) {
     if (ids.length === 0) return;
     setBusy(true);
     setError("");
     try {
+      const safeTitle = (t?.title || "designs").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60);
       const res = await fetch("/api/design-assets/zip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify({ ids, fileName: `תוצרים - ${safeTitle}.zip` }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error || "יצירת קובץ ה-ZIP נכשלה");
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const safeTitle = (t?.title || "designs").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60);
-      a.download = `תוצרים - ${safeTitle}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const ct = res.headers.get("content-type") || "";
+      if (ct.includes("application/json")) {
+        // R2 — הורדה ישירות מה-URL החתום (ה-disposition בשרת כבר קובע attachment+שם).
+        const { url } = await res.json();
+        const a = document.createElement("a");
+        a.href = url;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        // מקומי — הקובץ עצמו.
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `תוצרים - ${safeTitle}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
     } catch (e: any) {
       setError(e.message);
     } finally {
