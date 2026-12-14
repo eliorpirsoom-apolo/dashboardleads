@@ -5,6 +5,7 @@ import StatusEditor from "@/components/settings/StatusEditor";
 import CustomFieldsEditor from "@/components/settings/CustomFieldsEditor";
 import AutomationsManager from "@/components/settings/AutomationsManager";
 import MessagingPrefsCard from "@/components/settings/MessagingPrefsCard";
+import ClientWhatsappCard from "@/components/settings/ClientWhatsappCard";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function AppSettingsPage() {
         subtitle="סטטוסים, שדות מותאמים והודעות אוטומטיות — בשליטה שלך"
       />
       <div className="flex flex-col gap-4">
+        <ClientWhatsappCard />
         <MessagingPrefsCard />
         <StatusEditor clientId={user.clientId!} />
         <CustomFieldsEditor clientId={user.clientId!} />
