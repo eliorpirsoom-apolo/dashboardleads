@@ -7,6 +7,7 @@ import LeadWebhooksCard from "@/components/settings/LeadWebhooksCard";
 import StatusEditor from "@/components/settings/StatusEditor";
 import CustomFieldsEditor from "@/components/settings/CustomFieldsEditor";
 import AutomationsManager from "@/components/settings/AutomationsManager";
+import WhatsappModeCard from "@/components/settings/WhatsappModeCard";
 import IntegrationsCard from "@/components/settings/IntegrationsCard";
 import IntakeLogCard from "@/components/settings/IntakeLogCard";
 import ClientEditCard from "./ClientEditCard";
@@ -61,12 +62,23 @@ export default async function ClientSettingsPage({
       <LeadWebhooksCard clientId={client.id} />
       <StatusEditor clientId={client.id} />
       <CustomFieldsEditor clientId={client.id} />
-      <AutomationsManager clientId={client.id} />
+      <WhatsappModeCard
+        clientId={client.id}
+        mode={client.whatsappMode === "project" ? "project" : "client"}
+      />
+      <AutomationsManager
+        clientId={client.id}
+        whatsappMode={client.whatsappMode === "project" ? "project" : "client"}
+      />
       <MessagingPermsCard
         clientId={client.id}
         allowed={parseMsgConfig(client.messagingConfig).allowed}
       />
-      <IntegrationsCard clientId={client.id} clientType={client.type} />
+      <IntegrationsCard
+        clientId={client.id}
+        clientType={client.type}
+        whatsappMode={client.whatsappMode === "project" ? "project" : "client"}
+      />
       <IntakeLogCard clientId={client.id} />
     </div>
   );

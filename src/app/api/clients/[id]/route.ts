@@ -52,6 +52,8 @@ const UpdateClient = z.object({
   active: z.boolean().optional(),
   // מזהה קבוצת הוואטסאפ של הלקוח (לשליחת סיכומי פגישות), למשל "1203...@g.us".
   whatsappGroupChatId: z.string().max(60).nullable().optional().or(z.literal("")),
+  // מצב ניהול וואטסאפ: רמת הלקוח או פר-פרויקט.
+  whatsappMode: z.enum(["client", "project"]).optional(),
   // הרשאות דיוור שהמשרד מגדיר ("מותר").
   messagingAllowed: z
     .object({

@@ -20,9 +20,11 @@ interface IntegrationRow {
 export default function IntegrationsCard({
   clientId,
   clientType,
+  whatsappMode = "client",
 }: {
   clientId: string;
   clientType: string;
+  whatsappMode?: "client" | "project";
 }) {
   const [rows, setRows] = useState<IntegrationRow[]>([]);
   const [collapsed, toggleCollapse] = useCollapse("client-integrations");
@@ -176,8 +178,20 @@ export default function IntegrationsCard({
           </form>
         </div>
 
-        {/* מספר וואטסאפ ייעודי ללקוח (Green API) — שיחות עם הלידים */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+        {/* מופע וואטסאפ ייעודי ללקוח — מוסתר במצב פר-פרויקט (המופע מחובר בעמוד הפרויקט) */}
+        {whatsappMode === "project" ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
+            <div className="flex items-center gap-2">
+              <Icon name="whatsapp" className="h-4 w-4 text-slate-400" />
+              <span className="text-sm font-bold text-slate-600">וואטסאפ — מצב פר-פרויקט</span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              הלקוח מוגדר לניהול וואטסאפ פר-פרויקט. מחברים מופע נפרד בעמוד כל פרויקט — אין
+              חיבור מופע ברמת הלקוח.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div className="mb-2 flex items-center gap-2">
             <Icon name="whatsapp" className="h-4 w-4 text-emerald-500" />
             <span className="text-sm font-bold text-slate-700">וואטסאפ ייעודי — שיחות עם לידים</span>
@@ -205,7 +219,8 @@ export default function IntegrationsCard({
               שמירה וחיבור
             </Button>
           </form>
-        </div>
+          </div>
+        )}
 
         {/* SEO connections config */}
         {clientType === "seo" ? (

@@ -238,6 +238,9 @@ model Client {
   sumitCustomerId Int?
   // מזהה קבוצת הוואטסאפ של הלקוח — לשליחת סיכומי פגישות (מהבוט של המשרד).
   whatsappGroupChatId String?
+  // מצב ניהול וואטסאפ: "client" = מופע ואוטומציות ברמת הלקוח (ברירת מחדל);
+  // "project" = פר-פרויקט בלבד (אין מופע/אוטומציות ברמת הלקוח, כל פרויקט עצמאי).
+  whatsappMode String @default("client")
   // טוקן ציבורי לצפייה בלוח התוכן הסושיאלי (קישור שיתוף read-only ללקוח). null = אין קישור פעיל.
   socialShareToken String? @unique
   // Round-robin new leads between the client's sales agents on intake.

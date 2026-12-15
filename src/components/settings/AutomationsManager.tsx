@@ -64,7 +64,13 @@ function parseCustomRecipients(json: string | null): string {
   }
 }
 
-export default function AutomationsManager({ clientId }: { clientId: string }) {
+export default function AutomationsManager({
+  clientId,
+  whatsappMode = "client",
+}: {
+  clientId: string;
+  whatsappMode?: "client" | "project";
+}) {
   const [automations, setAutomations] = useState<Automation[]>([]);
   const [statuses, setStatuses] = useState<StatusOpt[]>([]);
   const [projects, setProjects] = useState<ProjectOpt[]>([]);
@@ -171,6 +177,7 @@ export default function AutomationsManager({ clientId }: { clientId: string }) {
           clientId={clientId}
           statuses={statuses}
           projects={projects}
+          whatsappMode={whatsappMode}
           editing={editing}
           onClose={() => {
             setShowCreate(false);
@@ -191,6 +198,7 @@ function AutomationModal({
   clientId,
   statuses,
   projects,
+  whatsappMode,
   editing,
   onClose,
   onSaved,
@@ -198,6 +206,7 @@ function AutomationModal({
   clientId: string;
   statuses: StatusOpt[];
   projects: ProjectOpt[];
+  whatsappMode: "client" | "project";
   editing: Automation | null;
   onClose: () => void;
   onSaved: () => void;
@@ -281,6 +290,10 @@ function AutomationModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (whatsappMode === "project" && !form.projectId) {
+      setError("במצב פר-פרויקט יש לבחור פרויקט לאוטומציה");
+      return;
+    }
     setBusy(true);
     setError("");
     const payload = {
@@ -342,22 +355,24 @@ function AutomationModal({
             <div />
           )}
         </div>
-        <Field
-          label="פרויקט"
-          hint="האוטומציה תרוץ רק על לידים של הפרויקט שנבחר. ריק = כל הפרויקטים של הלקוח."
-        >
-          <Select
-            value={form.projectId}
-            onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+        {whatsappMode === "project" ? (
+          <Field
+            label="פרויקט"
+            hint="במצב פר-פרויקט כל אוטומציה משויכת לפרויקט אחד."
           >
-            <option value="">כל הפרויקטים</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+            <Select
+              value={form.projectId}
+              onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+            >
+              <option value="">— בחר פרויקט —</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         <div className="grid grid-cols-2 gap-3">
           <Field label="ערוץ">
             <Select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
