@@ -88,14 +88,15 @@ export function buildReportMessage(
   freq: Exclude<Frequency, "off">,
   from: Date,
   to: Date,
-  m: ProjectMetrics
+  m: ProjectMetrics,
+  extraSection?: string // דוח מורחב: רשימת לידים, נכנסת לפני הפוטר
 ): string {
   const lastDay = new Date(to.getTime() - DAY_MS); // היום האחרון שנכלל (to בלעדי)
   const period = freq === "daily" ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(lastDay)}`;
   const title = freq === "daily" ? "דוח יומי" : "דוח שבועי";
   const leadsLabel = freq === "daily" ? "לידים שנכנסו אתמול" : "לידים שנכנסו";
   const spend = `${Math.round(m.spend).toLocaleString("he-IL")} ש״ח`;
-  return [
+  const lines = [
     `📊 ${title} — ${projectName}`,
     period,
     "",
@@ -104,9 +105,56 @@ export function buildReportMessage(
     `📝 הצעות רכישה: ${m.offers === null ? "— (הגדירו סטטוס הצעה)" : m.offers}`,
     `✍️ חוזים: ${m.contracts}`,
     `💰 תקציב מדיה (מתחילת החודש): ${spend}`,
-    "",
-    "— אפולו פרסום",
-  ].join("\n");
+  ];
+  if (extraSection) lines.push("", extraSection);
+  lines.push("", "— אפולו פרסום");
+  return lines.join("\n");
+}
+
+// ---- דוח מורחב: רשימת הלידים של התקופה, מופרדת כתובים / טלפוניים -------------
+interface LeadRow {
+  fullName: string | null;
+  phone: string | null;
+  kind: string;
+  status: { name: string } | null;
+}
+
+const LEAD_LIST_CAP = 100; // תקרה לכל סקשן, כדי שהודעה שבועית לא תצא ענקית
+
+function fmtLeadLine(l: LeadRow): string {
+  const name = l.fullName?.trim() || "ללא שם";
+  const phone = l.phone?.trim() || "—";
+  const status = l.status?.name?.trim();
+  return status ? `• ${name} — ${phone} — ${status}` : `• ${name} — ${phone}`;
+}
+
+// שליפת הלידים שנכנסו בתקופה (חדש→ישן) עם סטטוס, לבניית הרשימה.
+async function fetchPeriodLeads(projectId: string, from: Date, to: Date): Promise<LeadRow[]> {
+  return prisma.lead.findMany({
+    where: { projectId, archived: false, receivedAt: { gte: from, lt: to } },
+    orderBy: { receivedAt: "desc" },
+    select: { fullName: true, phone: true, kind: true, status: { select: { name: true } } },
+  });
+}
+
+// בניית הסקשן המורחב: לידים כתובים (טופס/דף נחיתה) מול לידים טלפוניים.
+export function buildLeadListSection(leads: LeadRow[]): string {
+  const phone = leads.filter((l) => l.kind === "call");
+  const written = leads.filter((l) => l.kind !== "call"); // טופס/דף נחיתה/וואטסאפ/ידני
+  const lines: string[] = [];
+  const addSection = (title: string, rows: LeadRow[]) => {
+    if (lines.length) lines.push("");
+    lines.push(`${title} (${rows.length})`);
+    if (rows.length === 0) {
+      lines.push("— אין —");
+      return;
+    }
+    for (const l of rows.slice(0, LEAD_LIST_CAP)) lines.push(fmtLeadLine(l));
+    if (rows.length > LEAD_LIST_CAP) lines.push(`…ועוד ${rows.length - LEAD_LIST_CAP} לידים`);
+  };
+  addSection("📝 לידים כתובים (טופס / דף נחיתה)", written);
+  addSection("📞 לידים טלפוניים", phone);
+  return lines.join("\n");
 }
 
 async function deliver(recipient: string, body: string, clientId: string): Promise<boolean> {
@@ -131,7 +179,10 @@ export async function sendProjectReportNow(
   const freq: Exclude<Frequency, "off"> = report.frequency === "weekly" ? "weekly" : "daily";
   const { from, to } = reportPeriod(freq);
   const m = await computeMetrics(projectId, report.project.clientId, from, to, report.meetingStatusId, report.offerStatusId);
-  const body = buildReportMessage(report.project.name, freq, from, to, m);
+  const extra = report.includeLeadList
+    ? buildLeadListSection(await fetchPeriodLeads(projectId, from, to))
+    : undefined;
+  const body = buildReportMessage(report.project.name, freq, from, to, m, extra);
   const sent = await deliver(report.recipient, body, report.project.clientId);
   return { ok: true, sent, preview: body };
 }
@@ -159,7 +210,10 @@ export async function runProjectReports(now = new Date()): Promise<{ sent: numbe
       const freq: Exclude<Frequency, "off"> = r.frequency === "weekly" ? "weekly" : "daily";
       const { from, to } = reportPeriod(freq, now);
       const m = await computeMetrics(r.projectId, r.project.clientId, from, to, r.meetingStatusId, r.offerStatusId);
-      const body = buildReportMessage(r.project.name, freq, from, to, m);
+      const extra = r.includeLeadList
+        ? buildLeadListSection(await fetchPeriodLeads(r.projectId, from, to))
+        : undefined;
+      const body = buildReportMessage(r.project.name, freq, from, to, m, extra);
       const ok = await deliver(r.recipient, body, r.project.clientId);
       // מסמנים כנשלח היום בכל מקרה — כדי לא לנסות שוב כל 5 דק׳ באותה שעה.
       await prisma.projectReport.update({ where: { id: r.id }, data: { lastSentOn: todayKey } });

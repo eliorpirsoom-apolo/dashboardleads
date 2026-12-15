@@ -531,6 +531,7 @@ interface ReportCfg {
   offerStatusId: string | null;
   sendHour: number;
   weekday: number;
+  includeLeadList: boolean;
   lastSentOn: string | null;
 }
 const REPORT_WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
@@ -582,6 +583,7 @@ function ProjectReportCard({ projectId }: { projectId: string }) {
           offerStatusId: cfg.offerStatusId,
           sendHour: cfg.sendHour,
           weekday: cfg.weekday,
+          includeLeadList: cfg.includeLeadList,
         },
       });
       setMsg("נשמר ✓");
@@ -669,6 +671,25 @@ function ProjectReportCard({ projectId }: { projectId: string }) {
               </>
             ) : null}
           </div>
+
+          {on ? (
+            <div className="mt-3 w-full max-w-md">
+              <Field label="מבנה הדוח">
+                <Select
+                  value={cfg.includeLeadList ? "detailed" : "summary"}
+                  onChange={(e) => upd({ includeLeadList: e.target.value === "detailed" })}
+                >
+                  <option value="summary">מקוצר — סיכום בלבד</option>
+                  <option value="detailed">מורחב — כולל רשימת לידים (שם · טלפון · סטטוס)</option>
+                </Select>
+              </Field>
+              {cfg.includeLeadList ? (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  הרשימה מפוצלת ללידים כתובים (טופס / דף נחיתה) וללידים טלפוניים, חדש→ישן.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {on ? (
             <div className="mt-3 flex flex-wrap items-end gap-3">

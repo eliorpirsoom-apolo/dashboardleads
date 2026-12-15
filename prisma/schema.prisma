@@ -1094,6 +1094,7 @@ model ProjectReport {
   offerStatusId   String? // איזה סטטוס ליד נספר כ"הצעת רכישה"
   sendHour        Int      @default(8) // שעה (שעון ישראל) לשליחה
   weekday         Int      @default(0) // שבועי בלבד: 0=ראשון .. 6=שבת
+  includeLeadList Boolean  @default(false) // מורחב: צרף רשימת לידים (שם/טלפון/סטטוס)
   lastSentOn      String? // YYYY-MM-DD (ישראל) — מניעת כפילות
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
