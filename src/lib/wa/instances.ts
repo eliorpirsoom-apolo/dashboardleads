@@ -168,6 +168,88 @@ export async function putWaInstance(p: PutInstanceParams): Promise<void> {
       update: data,
     });
   }
+
+  // חיבור מופע → מפרישים אוטומטית סטטוס "לא ענה" + אוטומציית וואטסאפ לליד.
+  // idempotent, best-effort (לא חוסם את החיבור אם נכשל).
+  if ((p.status ?? "connected") === "connected") {
+    try {
+      const clientId =
+        p.scope === "client"
+          ? p.clientId!
+          : (
+              await prisma.project.findUnique({
+                where: { id: p.projectId! },
+                select: { clientId: true },
+              })
+            )?.clientId ?? null;
+      if (clientId) {
+        await ensureNoAnswerAutomation(clientId, p.scope === "project" ? p.projectId! : null);
+      }
+    } catch (e) {
+      console.error("[wa-ensure-noanswer]", e);
+    }
+  }
+}
+
+// שם הסטטוס הקבוע ש"לא ענה → וואטסאפ אוטומטי" נתלה עליו. ייחודי לפי clientId+name.
+export const NO_ANSWER_STATUS_NAME = "לא ענה — נשלח וואטסאפ אוטומטי";
+
+// תבנית ברירת המחדל להודעת הוואטסאפ לליד שלא ענה (ניתנת לעריכה בכרטיס האוטומציות).
+const NO_ANSWER_DEFAULT_TEMPLATE =
+  "שלום {{name}}, ניסינו להשיג אותך לגבי הפנייה שלך ולא הצלחנו 📞\nנשמח לחזור אליך — מתי נוח לך שנחזור?";
+
+// הפרשה אוטומטית (idempotent): סטטוס קבוע + אוטומציית status_changed→whatsapp→lead.
+// נקראת בעת חיבור מופע וואטסאפ. projectId=null => רמת הלקוח; אחרת פר-פרויקט.
+async function ensureNoAnswerAutomation(clientId: string, projectId: string | null): Promise<void> {
+  // סטטוס קבוע — לפי (clientId, name) הייחודי.
+  let status = await prisma.leadStatus.findUnique({
+    where: { clientId_name: { clientId, name: NO_ANSWER_STATUS_NAME } },
+    select: { id: true },
+  });
+  if (!status) {
+    const max = await prisma.leadStatus.aggregate({
+      where: { clientId },
+      _max: { order: true },
+    });
+    status = await prisma.leadStatus.create({
+      data: {
+        clientId,
+        name: NO_ANSWER_STATUS_NAME,
+        color: "#f59e0b",
+        order: (max._max.order ?? 0) + 1,
+        systemKind: "in_progress",
+      },
+      select: { id: true },
+    });
+  }
+
+  // אוטומציית ברירת מחדל — רק אם עוד לא קיימת כזו לאותו היקף (idempotent).
+  const existing = await prisma.automation.findFirst({
+    where: {
+      clientId,
+      projectId,
+      trigger: "status_changed",
+      statusId: status.id,
+      channel: "whatsapp",
+      recipientType: "lead",
+    },
+    select: { id: true },
+  });
+  if (!existing) {
+    await prisma.automation.create({
+      data: {
+        clientId,
+        projectId,
+        name: "מענה אוטומטי — לא ענה",
+        trigger: "status_changed",
+        statusId: status.id,
+        channel: "whatsapp",
+        recipientType: "lead",
+        template: NO_ANSWER_DEFAULT_TEMPLATE,
+        active: true,
+      },
+    });
+  }
 }
 
 // חיבור מלא: אימות מול Green API + כיוון webhook + כתיבה למרשם. למסך החיבורים.
