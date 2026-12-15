@@ -207,19 +207,30 @@ async function ensureNoAnswerAutomation(clientId: string, projectId: string | nu
     select: { id: true },
   });
   if (!status) {
-    const max = await prisma.leadStatus.aggregate({
+    // מיקום: שני בתור — מיד אחרי הסטטוס הראשון ("ליד חדש"), לא בסוף הרשימה.
+    const existingStatuses = await prisma.leadStatus.findMany({
       where: { clientId },
-      _max: { order: true },
+      orderBy: { order: "asc" },
+      select: { order: true },
     });
-    status = await prisma.leadStatus.create({
-      data: {
-        clientId,
-        name: NO_ANSWER_STATUS_NAME,
-        color: "#f59e0b",
-        order: (max._max.order ?? 0) + 1,
-        systemKind: "in_progress",
-      },
-      select: { id: true },
+    const insertOrder =
+      existingStatuses.length > 0 ? existingStatuses[0].order + 1 : 0;
+    status = await prisma.$transaction(async (tx) => {
+      // פינוי מקום: כל סטטוס במיקום היעד ומטה נדחף אחד קדימה.
+      await tx.leadStatus.updateMany({
+        where: { clientId, order: { gte: insertOrder } },
+        data: { order: { increment: 1 } },
+      });
+      return tx.leadStatus.create({
+        data: {
+          clientId,
+          name: NO_ANSWER_STATUS_NAME,
+          color: "#f59e0b",
+          order: insertOrder,
+          systemKind: "in_progress",
+        },
+        select: { id: true },
+      });
     });
   }
 
