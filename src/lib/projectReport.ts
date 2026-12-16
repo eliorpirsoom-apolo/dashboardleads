@@ -6,7 +6,7 @@ import { IL_TZ, ilDayStart, ilMonthKey, ilDateKey } from "./time";
 // ---------------------------------------------------------------------------
 // דוח תקופתי לפרויקט (יומי/שבועי) — סיכום קצר בוואטסאפ לנמען נבחר (מספר אישי
 // או קבוצה). המדדים נספרים "לפי עדכונים במערכת": לידים חדשים, מעברים לסטטוס
-// "פגישה" ולסטטוס זכייה (חוזה), וההוצאה שהוזנה לחודש הנוכחי.
+// "פגישה" ולסטטוס הצעת רכישה, וההוצאה שהוזנה לחודש הנוכחי.
 // ---------------------------------------------------------------------------
 
 export type Frequency = "off" | "daily" | "weekly";
@@ -15,7 +15,6 @@ export interface ProjectMetrics {
   leads: number;
   meetings: number | null; // null = לא הוגדר סטטוס פגישה
   offers: number | null; // null = לא הוגדר סטטוס הצעת רכישה
-  contracts: number;
   spend: number;
 }
 
@@ -31,17 +30,11 @@ export function reportPeriod(freq: Exclude<Frequency, "off">, now = new Date()):
 
 async function computeMetrics(
   projectId: string,
-  clientId: string,
   from: Date,
   to: Date,
   meetingStatusId: string | null,
   offerStatusId: string | null
 ): Promise<ProjectMetrics> {
-  const wonStatuses = await prisma.leadStatus.findMany({
-    where: { clientId, systemKind: "won" },
-    select: { name: true },
-  });
-  const wonNames = wonStatuses.map((s) => s.name);
   const [meetingStatus, offerStatus] = await Promise.all([
     meetingStatusId
       ? prisma.leadStatus.findUnique({ where: { id: meetingStatusId }, select: { name: true } })
@@ -51,15 +44,10 @@ async function computeMetrics(
       : Promise.resolve(null),
   ]);
 
-  const [leads, contracts, spendAgg, meetings, offers] = await Promise.all([
+  const [leads, spendAgg, meetings, offers] = await Promise.all([
     prisma.lead.count({
       where: { projectId, archived: false, receivedAt: { gte: from, lt: to } },
     }),
-    wonNames.length
-      ? prisma.leadActivity.count({
-          where: { kind: "status", toValue: { in: wonNames }, createdAt: { gte: from, lt: to }, lead: { projectId } },
-        })
-      : Promise.resolve(0),
     prisma.budget.aggregate({
       _sum: { spend: true },
       where: { projectId, period: "monthly", periodKey: ilMonthKey(to) },
@@ -76,7 +64,7 @@ async function computeMetrics(
       : Promise.resolve(null),
   ]);
 
-  return { leads, meetings, offers, contracts, spend: spendAgg._sum.spend ?? 0 };
+  return { leads, meetings, offers, spend: spendAgg._sum.spend ?? 0 };
 }
 
 function fmtDate(d: Date): string {
@@ -103,7 +91,6 @@ export function buildReportMessage(
     `📥 ${leadsLabel}: ${m.leads}`,
     `🤝 פגישות שנסגרו: ${m.meetings === null ? "— (הגדירו סטטוס פגישה)" : m.meetings}`,
     `📝 הצעות רכישה: ${m.offers === null ? "— (הגדירו סטטוס הצעה)" : m.offers}`,
-    `✍️ חוזים: ${m.contracts}`,
     `💰 תקציב מדיה (מתחילת החודש): ${spend}`,
   ];
   if (extraSection) lines.push("", extraSection);
@@ -178,7 +165,7 @@ export async function sendProjectReportNow(
   if (!report.recipient) return { ok: false, reason: "לא הוגדר נמען" };
   const freq: Exclude<Frequency, "off"> = report.frequency === "weekly" ? "weekly" : "daily";
   const { from, to } = reportPeriod(freq);
-  const m = await computeMetrics(projectId, report.project.clientId, from, to, report.meetingStatusId, report.offerStatusId);
+  const m = await computeMetrics(projectId, from, to, report.meetingStatusId, report.offerStatusId);
   const extra = report.includeLeadList
     ? buildLeadListSection(await fetchPeriodLeads(projectId, from, to))
     : undefined;
@@ -209,7 +196,7 @@ export async function runProjectReports(now = new Date()): Promise<{ sent: numbe
     try {
       const freq: Exclude<Frequency, "off"> = r.frequency === "weekly" ? "weekly" : "daily";
       const { from, to } = reportPeriod(freq, now);
-      const m = await computeMetrics(r.projectId, r.project.clientId, from, to, r.meetingStatusId, r.offerStatusId);
+      const m = await computeMetrics(r.projectId, from, to, r.meetingStatusId, r.offerStatusId);
       const extra = r.includeLeadList
         ? buildLeadListSection(await fetchPeriodLeads(r.projectId, from, to))
         : undefined;
