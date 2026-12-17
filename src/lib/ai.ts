@@ -42,6 +42,48 @@ export async function aiComplete(opts: {
   }
 }
 
+// תור בשיחה רב-תורית: תפקיד + תוכן. "user" = הליד, "assistant" = הבוט.
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+// שיחה רב-תורית (multi-turn) — הרחבה של aiComplete עבור בוט המכירות:
+// system אחד + היסטוריית תורים מלאה. מחזיר את תשובת העוזר הבאה.
+// תוספת טהורה; לא משנה את aiComplete/aiVision/aiReadDocument.
+export async function aiChat(opts: {
+  system: string;
+  messages: ChatTurn[];
+  temperature?: number;
+  maxTokens?: number;
+  model?: string;
+}): Promise<string> {
+  if (!aiConfigured()) throw new Error("OpenAI לא מוגדר");
+  const res = await fetch(`${OPENAI_BASE}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: opts.model || process.env.OPENAI_CHAT_MODEL || process.env.OPENAI_SUMMARY_MODEL || "gpt-4o-mini",
+      temperature: opts.temperature ?? 0.5,
+      max_tokens: opts.maxTokens ?? 400,
+      messages: [
+        { role: "system", content: opts.system },
+        ...opts.messages.map((m) => ({ role: m.role, content: m.content })),
+      ],
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}: ${text.slice(0, 200)}`);
+  try {
+    return JSON.parse(text).choices?.[0]?.message?.content?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
 // כמו aiComplete, אך עם תמונה (OCR/ראייה). gpt-4o-mini תומך בקלט תמונה.
 // imageUrl יכול להיות data:base64 או URL ציבורי; משמש לפענוח דף פגישה מצולם.
 export async function aiVision(opts: {
