@@ -4,7 +4,7 @@
 // כדי לראות את הפרסונה והכללים בלי LLM / DB:
 //   npx tsx scripts/salesbot-sample-prompt.ts
 // ---------------------------------------------------------------------------
-import { buildSalesBotSystemPrompt, type SalesBotKnowledge } from "../src/lib/salesBot/prompt";
+import { buildSalesBotSystemPrompt, buildOpenerExample, type SalesBotKnowledge } from "../src/lib/salesBot/prompt";
 
 const sample: SalesBotKnowledge = {
   projectName: "מונה",
@@ -24,4 +24,7 @@ const sample: SalesBotKnowledge = {
   systemPromptExtra: "לציין שיש לובי מעוצב וחדר כושר בבניין.",
 };
 
+console.log("=== הודעת פתיחה לדוגמה (טיוטת תבנית מטא) ===\n");
+console.log(buildOpenerExample(sample));
+console.log("\n\n=== SYSTEM PROMPT מלא ===\n");
 console.log(buildSalesBotSystemPrompt(sample));
