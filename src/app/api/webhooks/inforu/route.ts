@@ -61,5 +61,8 @@ export async function POST(req: Request) {
   //   maybeHandleSalesBot(normalized) — איתור הליד לפי fromPhone, הרצת
   //   runDryTurn, generateBotReply, ותיעוד השיחה. במצב יבש לא נשלח כלום.
 
-  return NextResponse.json({ ok: true });
+  // מחזירים גם את מה שזוהה — נוח לבדיקה ידנית (אין כאן סוד; זה מה שנשלח אלינו).
+  // ה-raw מושמט מהתשובה כדי לא להחזיר אותו במלואו.
+  const { raw: _raw, ...recognized } = normalized;
+  return NextResponse.json({ ok: true, recognized });
 }
