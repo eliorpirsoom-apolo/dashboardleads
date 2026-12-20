@@ -1161,6 +1161,8 @@ model ProjectSalesBot {
   senderPhone        String? // מספר ה-WABA השולח (05x) — לרפרנס/תצוגה
   openerTemplateName String? // שם תבנית הפתיחה המאושרת במטא (לליד קר)
   systemPromptExtra  String? // תוספת חופשית ל-system prompt (ידע/סגנון)
+  repName            String? // שם הנציג שהבוט מזדהה בו (למשל "איציק")
+  developerName      String? // היזם/חברה (למשל "ארזי הנגב") — "מונה מבית ..."
 
   // ידע מובנה על הפרויקט — הבוט נשען עליו ולא ממציא. מחיר לעולם לא נמסר כאן.
   apartmentsCount Int? // כמות דירות בפרויקט

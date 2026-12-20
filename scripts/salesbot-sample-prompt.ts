@@ -8,6 +8,8 @@ import { buildSalesBotSystemPrompt, buildOpenerExample, type SalesBotKnowledge }
 
 const sample: SalesBotKnowledge = {
   projectName: "מונה",
+  repName: "איציק",
+  developerName: "ארזי הנגב",
   overview: "פרויקט בוטיק יוקרתי במיקום מרכזי, בנייה איכותית ומפרט גבוה.",
   advantages: "קרבה לתחבורה, מרחבים ירוקים, מפרט עשיר, אדריכלות ייחודית.",
   audienceFocus: "משפרי דיור ומשקיעים המחפשים נכס איכותי לטווח ארוך.",
@@ -17,9 +19,10 @@ const sample: SalesBotKnowledge = {
   area: "מרכז העיר",
   parking: 2,
   unitTypes: [
-    { name: "3 חדרים", rooms: 3 },
     { name: "4 חדרים", rooms: 4 },
     { name: "5 חדרים", rooms: 5 },
+    { name: "פנטהאוס", rooms: 6 },
+    { name: "דירת גן", rooms: 5 },
   ],
   systemPromptExtra: "לציין שיש לובי מעוצב וחדר כושר בבניין.",
 };

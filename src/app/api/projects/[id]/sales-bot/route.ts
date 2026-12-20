@@ -24,6 +24,8 @@ const DEFAULTS = {
   senderPhone: "",
   openerTemplateName: "",
   systemPromptExtra: "",
+  repName: "",
+  developerName: "",
   apartmentsCount: null as number | null,
   balconySqm: null as number | null,
   occupancy: "",
@@ -51,6 +53,8 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
           senderPhone: row.senderPhone || "",
           openerTemplateName: row.openerTemplateName || "",
           systemPromptExtra: row.systemPromptExtra || "",
+          repName: row.repName || "",
+          developerName: row.developerName || "",
           apartmentsCount: row.apartmentsCount,
           balconySqm: row.balconySqm,
           occupancy: row.occupancy || "",
@@ -72,6 +76,8 @@ const PatchBody = z.object({
   senderPhone: z.string().max(40).nullable().optional(),
   openerTemplateName: z.string().max(120).nullable().optional(),
   systemPromptExtra: z.string().max(4000).nullable().optional(),
+  repName: z.string().max(60).nullable().optional(),
+  developerName: z.string().max(120).nullable().optional(),
   apartmentsCount: z.number().int().min(0).max(100000).nullable().optional(),
   balconySqm: z.number().min(0).max(100000).nullable().optional(),
   occupancy: z.string().max(200).nullable().optional(),
@@ -101,6 +107,8 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   if (b.senderPhone !== undefined) data.senderPhone = cleanStr(b.senderPhone);
   if (b.openerTemplateName !== undefined) data.openerTemplateName = cleanStr(b.openerTemplateName);
   if (b.systemPromptExtra !== undefined) data.systemPromptExtra = cleanStr(b.systemPromptExtra);
+  if (b.repName !== undefined) data.repName = cleanStr(b.repName);
+  if (b.developerName !== undefined) data.developerName = cleanStr(b.developerName);
   if (b.apartmentsCount !== undefined) data.apartmentsCount = b.apartmentsCount;
   if (b.balconySqm !== undefined) data.balconySqm = b.balconySqm;
   if (b.occupancy !== undefined) data.occupancy = cleanStr(b.occupancy);

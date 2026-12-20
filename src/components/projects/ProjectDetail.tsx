@@ -1055,6 +1055,8 @@ interface SalesBotCfg {
   senderPhone: string;
   openerTemplateName: string;
   systemPromptExtra: string;
+  repName: string;
+  developerName: string;
   apartmentsCount: number | null;
   balconySqm: number | null;
   occupancy: string;
@@ -1112,6 +1114,8 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
           senderPhone: cfg.senderPhone,
           openerTemplateName: cfg.openerTemplateName,
           systemPromptExtra: cfg.systemPromptExtra,
+          repName: cfg.repName,
+          developerName: cfg.developerName,
           apartmentsCount: cfg.apartmentsCount,
           balconySqm: cfg.balconySqm,
           occupancy: cfg.occupancy,
@@ -1186,6 +1190,22 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
                 className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cfg.dryRun ? "right-0.5" : "right-[22px]"}`}
               />
             </button>
+          </div>
+
+          {/* זהות הבוט */}
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold text-slate-600">זהות הבוט (הפתיחה)</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Field label="שם הנציג">
+                <Input value={cfg.repName} onChange={(e) => upd({ repName: e.target.value })} placeholder="איציק" />
+              </Field>
+              <Field label="יזם / חברה">
+                <Input value={cfg.developerName} onChange={(e) => upd({ developerName: e.target.value })} placeholder="ארזי הנגב" />
+              </Field>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-400">
+              הבוט יזדהה למשל: ״כאן איציק מצוות המכירות של פרויקט מונה מבית ארזי הנגב״.
+            </p>
           </div>
 
           {/* ידע מובנה על הפרויקט */}

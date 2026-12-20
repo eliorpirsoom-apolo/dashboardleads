@@ -21,6 +21,8 @@ export type SalesSlotKey = (typeof SALES_BOT_SLOTS)[number]["key"];
 // הבוט אומר שנציג ישלים בפגישה, ולא ממציא.
 export interface SalesBotKnowledge {
   projectName: string;
+  repName?: string | null; // שם הנציג שהבוט מזדהה בו (למשל "איציק")
+  developerName?: string | null; // היזם/חברה (למשל "ארזי הנגב")
   // מתוך ProjectBrief
   overview?: string | null;
   advantages?: string | null;
@@ -40,6 +42,7 @@ export interface SalesBotKnowledge {
 function knowledgeBlock(k: SalesBotKnowledge): string {
   const lines: string[] = [];
   lines.push(`שם הפרויקט: ${k.projectName}`);
+  if (k.developerName) lines.push(`יזם / חברה: ${k.developerName}`);
   if (k.overview) lines.push(`רקע: ${k.overview}`);
   if (k.advantages) lines.push(`יתרונות: ${k.advantages}`);
   if (k.audienceFocus) lines.push(`קהל יעד: ${k.audienceFocus}`);
@@ -62,13 +65,20 @@ function knowledgeBlock(k: SalesBotKnowledge): string {
 // לתבנית הפתיחה שתאושר במטא (ההודעה הראשונה נשלחת כתבנית, ולא ב-LLM חופשי,
 // כי וואטסאפ מחייב תבנית מאושרת ליוזמה עסקית מחוץ לחלון 24 השעות).
 // {{name}} מוחלף בשם הליד בעת השליחה.
+// תווית הפרויקט כולל היזם: "מונה מבית ארזי הנגב" (או רק "מונה" אם אין יזם).
+export function projectLabel(k: SalesBotKnowledge): string {
+  return k.developerName ? `${k.projectName} מבית ${k.developerName}` : k.projectName;
+}
+
 export function buildOpenerExample(k: SalesBotKnowledge): string {
   const examples =
     k.unitTypes && k.unitTypes.length
       ? k.unitTypes.map((t) => t.name).slice(0, 4).join(", ")
       : "4 חדרים, 5 חדרים, פנטהאוס, דירת גן";
+  // "כאן איציק מצוות המכירות" נייטרלי למגדר; בלי שם — "כאן צוות המכירות".
+  const who = k.repName ? `כאן ${k.repName} מצוות המכירות` : "כאן צוות המכירות";
   return (
-    `היי {{name}}, מדבר נציג מהמשרד שמשווק את פרויקט ${k.projectName} 🙂\n` +
+    `היי {{name}}, ${who} של פרויקט ${projectLabel(k)} 🙂\n` +
     `ראיתי שהתעניינת בפרויקט בעבר — רציתי לבדוק אם זה עדיין רלוונטי עבורך?\n` +
     `ואם כן, אשמח שתספר לי איזו דירה חיפשת (${examples})?`
   );
@@ -77,8 +87,11 @@ export function buildOpenerExample(k: SalesBotKnowledge): string {
 // בונה את ה-system prompt המלא. דטרמיניסטי: אותו קלט → אותו פלט.
 export function buildSalesBotSystemPrompt(k: SalesBotKnowledge): string {
   const slots = SALES_BOT_SLOTS.map((s, i) => `${i + 1}. ${s.label}`).join("\n");
+  const identity = k.repName
+    ? `שמך ${k.repName}, ואתה נציג מכירות אנושי, חם ומקצועי, של פרויקט ${projectLabel(k)}.`
+    : `אתה נציג מכירות אנושי, חם ומקצועי, של פרויקט ${projectLabel(k)}.`;
   return [
-    "אתה נציג מכירות אנושי, חם ומקצועי, של משרד תיווך/שיווק נדל\"ן בישראל.",
+    identity,
     "אתה משוחח עם ליד בוואטסאפ בעברית בלבד, בגוף ראשון, בטון ידידותי וענייני.",
     "",
     "הקשר חשוב: אתה פונה לליד שכבר התעניין בעבר בפרויקט הזה (לא ליד קר).",
