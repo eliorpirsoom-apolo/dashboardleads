@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { parseInboundPayload } from "@/lib/salesBot/inbound";
+import { maybeHandleSalesBot } from "@/lib/salesBot/orchestrate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -57,12 +58,12 @@ export async function POST(req: Request) {
   const normalized = parseInboundPayload(parsed);
   console.log("[inforu:inbound:normalized]", JSON.stringify(normalized));
 
-  // TODO(חיבור עתידי, אחרי שנדע סכמה + מפתח OpenAI ב-Vercel):
-  //   maybeHandleSalesBot(normalized) — איתור הליד לפי fromPhone, הרצת
-  //   runDryTurn, generateBotReply, ותיעוד השיחה. במצב יבש לא נשלח כלום.
+  // תזמור הבוט (dry-run). מגודר: רץ רק אם יש ליד תואם ובוט דלוק לפרויקט;
+  // אחרת חוזר מיד בלי לעשות דבר. לא שולח, לא זורק (עוטף שגיאות בפנים).
+  const result = await maybeHandleSalesBot(normalized);
 
   // מחזירים גם את מה שזוהה — נוח לבדיקה ידנית (אין כאן סוד; זה מה שנשלח אלינו).
   // ה-raw מושמט מהתשובה כדי לא להחזיר אותו במלואו.
   const { raw: _raw, ...recognized } = normalized;
-  return NextResponse.json({ ok: true, recognized });
+  return NextResponse.json({ ok: true, recognized, bot: result });
 }
