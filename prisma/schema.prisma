@@ -474,6 +474,7 @@ model Lead {
   messages         Message[]
   waMessages       WhatsappMessage[]
   documents        Document[]
+  conversation     LeadConversation?
 
   @@unique([clientId, number])
   @@index([clientId, receivedAt])
@@ -1059,6 +1060,7 @@ model Project {
   dailyAdSpend     DailyAdSpend[]
   campaignMaps     CampaignProjectMap[]
   automations      Automation[]
+  salesBot         ProjectSalesBot?
 
   @@unique([clientId, name])
   @@index([clientId])
@@ -1140,6 +1142,76 @@ model ProjectWhatsapp {
   noAnswerText    String? // תבנית הודעה עם {{name}} / {{project}}
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// בוט מכירות AI לוואטסאפ (שלב 1 — שיחה + סיווג בלבד). כבוי כברירת מחדל,
+// ומתחיל במצב יבש (dryRun): הבוט מחשב תשובות וכותב ללוג, אך לא שולח כלום.
+// הגדרה אחת לכל פרויקט (1:1). השליחה האמיתית (InforU) תחובר רק בשלב מאוחר.
+// ---------------------------------------------------------------------------
+model ProjectSalesBot {
+  id        String  @id @default(cuid())
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId String  @unique
+
+  enabled Boolean @default(false) // מתג ראשי — כבוי כברירת מחדל
+  dryRun  Boolean @default(true) // מצב יבש: מחשב ומתעד, לא שולח
+  channel String  @default("inforu") // ערוץ שליחה: "inforu"
+
+  senderPhone        String? // מספר ה-WABA השולח (05x) — לרפרנס/תצוגה
+  openerTemplateName String? // שם תבנית הפתיחה המאושרת במטא (לליד קר)
+  systemPromptExtra  String? // תוספת חופשית ל-system prompt (ידע/סגנון)
+  repName            String? // שם הנציג שהבוט מזדהה בו (למשל "איציק")
+  developerName      String? // היזם/חברה (למשל "ארזי הנגב") — "מונה מבית ..."
+
+  // ידע מובנה על הפרויקט — הבוט נשען עליו ולא ממציא. מחיר לעולם לא נמסר כאן.
+  apartmentsCount Int? // כמות דירות בפרויקט
+  balconySqm      Float? // גודל מרפסת (מ״ר)
+  occupancy       String? // זמן אכלוס (טקסט / תאריך משוער)
+  area            String? // אזור / מיקום
+  parking         Int? // מספר חניות
+
+  // מדיניות הגנת-איכות (שעון ישראל). מחוץ לחלון — נדחה לחלון הבא.
+  quietStartHour             Int @default(8) // לא שולחים לפני שעה זו
+  quietEndHour               Int @default(21) // לא שולחים אחרי שעה זו
+  maxMessagesPerConversation Int @default(20) // תקרת הודעות לשיחה
+  maxMessagesPerDay          Int @default(6) // תקרת הודעות יוצאות ליום לליד
+
+  // handoff לאדם: null = שימוש במשווק המשויך לליד; אחרת מספר קבוע (05x).
+  handoffMarketerPhone String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// מצב שיחת הבוט מול ליד (1:1 לליד). התעתיק המלא נשמר ב-Message הקיים;
+// כאן נשמר רק מצב מכונת-המצבים, הסלוטים שנאספו וחלון ה-24 שעות.
+model LeadConversation {
+  id     String @id @default(cuid())
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  leadId String @unique
+
+  // "new" | "opener_sent" | "engaged" | "qualifying" | "meeting_offered"
+  // | "handed_off" | "opted_out" | "stalled" | "done"
+  state String @default("new")
+
+  // סלוטים שנאספו (JSON): rooms, goal, budget, occupancy, area, maturity, propertyToSell
+  slots String?
+  // תמלול השיחה (JSON array): [{ role:"lead"|"bot", text, at, intent?, sent? }]
+  transcript String?
+
+  messageCount    Int       @default(0)
+  lastInboundAt   DateTime? // הודעה אחרונה מהליד
+  lastOutboundAt  DateTime? // הודעה אחרונה מהבוט
+  sessionExpiresAt DateTime? // תפוגת חלון ה-24 שעות (מטא)
+  optedOut        Boolean   @default(false) // "הסר" — עצירה לתמיד
+  handoffReason   String? // סיבת ההעברה לאדם (אם הייתה)
+  assignedMarketerId String? // המשווק שקיבל את ה-handoff (best-effort)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state])
 }
 
 // ---------------------------------------------------------------------------

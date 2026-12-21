@@ -20,6 +20,7 @@ interface IntakeLogRow {
 const STATUS_META: Record<string, { label: string; color: string }> = {
   ok: { label: "נקלט", color: "#34d399" },
   duplicate: { label: "כפול (דולג)", color: "#fbbf24" },
+  spam: { label: "ספאם (נחסם)", color: "#a78bfa" },
   rejected: { label: "נדחה", color: "#f87171" },
   error: { label: "שגיאה", color: "#f87171" },
 };

@@ -212,6 +212,21 @@ function normalizeCallStatus(v: any): string {
   return map[s] ?? String(v);
 }
 
+// --- שער ספאם --------------------------------------------------------------
+// בוטים סורקים טפסי יצירת-קשר ציבוריים ומזריקים קישורי פרסום/פישינג לשדה השם
+// (ולפעמים לאימייל). שם אמיתי לעולם לא מכיל URL — חוסמים לפני יצירת הליד, בלי
+// להתריע למשווק. שדות לגיטימיים עם URL (עמוד נחיתה, הקלטת שיחה) לא נבדקים כאן.
+const SPAM_URL_SCHEME = /(https?:\/\/|www\.)/i; // קישור מפורש — נבדק בשם ובאימייל
+const SPAM_DOMAIN_PATH = /\b[a-z0-9][a-z0-9-]*\.[a-z]{2,}\/\S/i; // "דומיין.סיומת/..." — רק בשם
+function spamReason(name: unknown, rawEmail: unknown): string | null {
+  const n = name != null ? String(name) : "";
+  if (n && (SPAM_URL_SCHEME.test(n) || SPAM_DOMAIN_PATH.test(n))) return "URL בשדה השם";
+  // באימייל בודקים רק סכמת קישור מפורשת — דומיין רגיל (gmail.com) הוא תקין.
+  const e = rawEmail != null ? String(rawEmail) : "";
+  if (e && SPAM_URL_SCHEME.test(e)) return "URL בשדה האימייל";
+  return null;
+}
+
 // GET — בדיקת חיבור ל-Make/Zapier; אך אם יש פרמטרים ב-query string (ספקים
 // כמו פייקול ששולחים שיחה ב-GET), מפנים אותם לעיבוד הרגיל של POST כדי שהשיחה
 // תיקלט ותירשם ביומן במקום להתעלם ממנה.
@@ -355,6 +370,23 @@ export async function POST(
     const phone = normalizePhone(pick(payload, "phone"));
     const email = normalizeEmail(pick(payload, "email"));
     const fullName = pick(payload, "fullName");
+
+    // שער ספאם: בוט שהזריק URL לשדה השם/האימייל — נחסם לפני יצירת ליד, נרשם
+    // ביומן בסטטוס "spam" (לא "rejected"/"error", כדי לא לירות התראת "מקור
+    // תקול"), ומחזיר 200 רגיל כדי שהבוט לא ינסה שוב בווריאציות.
+    const spam = spamReason(fullName, pick(payload, "email"));
+    if (spam) {
+      await prisma.intakeLog.create({
+        data: {
+          sourceId: source.id,
+          clientId: source.clientId,
+          status: "spam",
+          error: `ספאם נחסם — ${spam}`,
+          payload: rawPayload,
+        },
+      });
+      return NextResponse.json({ ok: true, skipped: "spam" });
+    }
 
     if (!phone && !email && !fullName) {
       await prisma.intakeLog.create({

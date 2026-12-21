@@ -167,6 +167,9 @@ export default function ProjectDetail({
       {/* מענה אוטומטי לליד שלא נענה — וואטסאפ לליד מהמספר של הפרויקט */}
       <ProjectWaReplyCard projectId={project.id} />
 
+      {/* בוט מכירות AI (וואטסאפ) — כבוי/יבש כברירת מחדל */}
+      <ProjectSalesBotCard projectId={project.id} />
+
       {/* Sales agents — לכל פרויקט המשתמש והלידים שלו */}
       <AgentsCard project={project} clientId={clientId} onChanged={load} />
 
@@ -1036,6 +1039,264 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
                 </Button>
               </>
             ) : null}
+            {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
+            {err ? <span className="text-xs text-red-600">{err}</span> : null}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+interface SalesBotCfg {
+  enabled: boolean;
+  dryRun: boolean;
+  channel: string;
+  senderPhone: string;
+  openerTemplateName: string;
+  systemPromptExtra: string;
+  repName: string;
+  developerName: string;
+  apartmentsCount: number | null;
+  balconySqm: number | null;
+  occupancy: string;
+  area: string;
+  parking: number | null;
+  quietStartHour: number;
+  quietEndHour: number;
+  maxMessagesPerConversation: number;
+  maxMessagesPerDay: number;
+  handoffMarketerPhone: string;
+}
+
+function ProjectSalesBotCard({ projectId }: { projectId: string }) {
+  const [collapsed, toggleCollapse] = useCollapse(`project-salesbot-${projectId}`);
+  const [cfg, setCfg] = useState<SalesBotCfg | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<{ config: SalesBotCfg }>(`/api/projects/${projectId}/sales-bot`);
+      setCfg(d.config);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  }, [projectId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function upd(patch: Partial<SalesBotCfg>) {
+    setCfg((c) => (c ? { ...c, ...patch } : c));
+  }
+
+  // קלט מספרי אופציונלי: ריק → null, אחרת מספר.
+  function numOrNull(v: string): number | null {
+    const t = v.trim();
+    if (t === "") return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  async function save() {
+    if (!cfg) return;
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      await api(`/api/projects/${projectId}/sales-bot`, {
+        method: "PATCH",
+        json: {
+          enabled: cfg.enabled,
+          dryRun: cfg.dryRun,
+          senderPhone: cfg.senderPhone,
+          openerTemplateName: cfg.openerTemplateName,
+          systemPromptExtra: cfg.systemPromptExtra,
+          repName: cfg.repName,
+          developerName: cfg.developerName,
+          apartmentsCount: cfg.apartmentsCount,
+          balconySqm: cfg.balconySqm,
+          occupancy: cfg.occupancy,
+          area: cfg.area,
+          parking: cfg.parking,
+          quietStartHour: cfg.quietStartHour,
+          quietEndHour: cfg.quietEndHour,
+          maxMessagesPerConversation: cfg.maxMessagesPerConversation,
+          maxMessagesPerDay: cfg.maxMessagesPerDay,
+          handoffMarketerPhone: cfg.handoffMarketerPhone,
+        },
+      });
+      setMsg("נשמר ✓");
+      load();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-slate-800">🤖 בוט מכירות AI (וואטסאפ)</h3>
+        <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+      </div>
+      {collapsed ? null : !cfg ? (
+        <p className="text-xs text-slate-400">טוען…</p>
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-slate-500">
+            בוט ששוחח עם לידים, אוסף מידע ומציע פגישה — נשען אך ורק על הידע שמוזן כאן, ולעולם לא
+            מוסר מחיר. שלב 1: שיחה וסיווג בלבד. בשלב זה הבוט מחובר כ״טיוטה״ ואינו שולח הודעות אמיתיות.
+          </p>
+
+          {/* מצב — שלב פיתוח */}
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-700">
+            שליחה אמיתית דרך InforU עדיין לא מחוברת. כל עוד ״מצב יבש״ דלוק — הבוט מחשב ומתעד שיחות,
+            אך לא יוצאת שום הודעה ללידים.
+          </div>
+
+          {/* מתג ראשי */}
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium text-slate-700">הפעלת הבוט</p>
+              <p className="text-[11px] text-slate-500">כבוי כברירת מחדל. הפעלה מרשה לבוט לנהל שיחות בפרויקט זה.</p>
+            </div>
+            <button
+              onClick={() => upd({ enabled: !cfg.enabled })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${cfg.enabled ? "bg-cyan-500" : "bg-slate-300"}`}
+              title={cfg.enabled ? "כיבוי" : "הפעלה"}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cfg.enabled ? "right-0.5" : "right-[22px]"}`}
+              />
+            </button>
+          </div>
+
+          {/* מצב יבש */}
+          <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium text-slate-700">מצב יבש (ללא שליחה)</p>
+              <p className="text-[11px] text-slate-500">מומלץ להשאיר דלוק עד שנחבר שליחה אמיתית ונראה שיחות לדוגמה.</p>
+            </div>
+            <button
+              onClick={() => upd({ dryRun: !cfg.dryRun })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${cfg.dryRun ? "bg-emerald-500" : "bg-slate-300"}`}
+              title={cfg.dryRun ? "כיבוי מצב יבש" : "הפעלת מצב יבש"}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cfg.dryRun ? "right-0.5" : "right-[22px]"}`}
+              />
+            </button>
+          </div>
+
+          {/* זהות הבוט */}
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold text-slate-600">זהות הבוט (הפתיחה)</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Field label="שם הנציג">
+                <Input value={cfg.repName} onChange={(e) => upd({ repName: e.target.value })} placeholder="איציק" />
+              </Field>
+              <Field label="יזם / חברה">
+                <Input value={cfg.developerName} onChange={(e) => upd({ developerName: e.target.value })} placeholder="ארזי הנגב" />
+              </Field>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-400">
+              הבוט יזדהה למשל: ״כאן איציק מצוות המכירות של פרויקט מונה מבית ארזי הנגב״.
+            </p>
+          </div>
+
+          {/* ידע מובנה על הפרויקט */}
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold text-slate-600">ידע מובנה על הפרויקט</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Field label="כמות דירות">
+                <Input
+                  type="number"
+                  dir="ltr"
+                  value={cfg.apartmentsCount ?? ""}
+                  onChange={(e) => upd({ apartmentsCount: numOrNull(e.target.value) })}
+                />
+              </Field>
+              <Field label="מרפסת (מ״ר)">
+                <Input
+                  type="number"
+                  dir="ltr"
+                  value={cfg.balconySqm ?? ""}
+                  onChange={(e) => upd({ balconySqm: numOrNull(e.target.value) })}
+                />
+              </Field>
+              <Field label="חניות">
+                <Input
+                  type="number"
+                  dir="ltr"
+                  value={cfg.parking ?? ""}
+                  onChange={(e) => upd({ parking: numOrNull(e.target.value) })}
+                />
+              </Field>
+              <Field label="אזור / מיקום">
+                <Input value={cfg.area} onChange={(e) => upd({ area: e.target.value })} />
+              </Field>
+              <Field label="זמן אכלוס">
+                <Input value={cfg.occupancy} onChange={(e) => upd({ occupancy: e.target.value })} />
+              </Field>
+            </div>
+            <div className="mt-2">
+              <Field label="ידע חופשי נוסף ל-system prompt">
+                <textarea
+                  dir="rtl"
+                  rows={3}
+                  value={cfg.systemPromptExtra}
+                  onChange={(e) => upd({ systemPromptExtra: e.target.value })}
+                  placeholder="פרטים נוספים שהבוט רשאי למסור (ללא מחירים)…"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-cyan-500 focus:outline-none"
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* פתיחה + שולח */}
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Field label="שם תבנית הפתיחה (מטא)">
+              <Input dir="ltr" value={cfg.openerTemplateName} onChange={(e) => upd({ openerTemplateName: e.target.value })} placeholder="opener_v1" />
+            </Field>
+            <Field label="מספר שולח (WABA)">
+              <Input dir="ltr" value={cfg.senderPhone} onChange={(e) => upd({ senderPhone: e.target.value })} placeholder="0537038703" />
+            </Field>
+          </div>
+
+          {/* מדיניות הגנת-איכות */}
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold text-slate-600">מדיניות (שעון ישראל)</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Field label="משעה">
+                <Input type="number" dir="ltr" value={cfg.quietStartHour} onChange={(e) => upd({ quietStartHour: numOrNull(e.target.value) ?? 8 })} />
+              </Field>
+              <Field label="עד שעה">
+                <Input type="number" dir="ltr" value={cfg.quietEndHour} onChange={(e) => upd({ quietEndHour: numOrNull(e.target.value) ?? 21 })} />
+              </Field>
+              <Field label="מקס׳ לשיחה">
+                <Input type="number" dir="ltr" value={cfg.maxMessagesPerConversation} onChange={(e) => upd({ maxMessagesPerConversation: numOrNull(e.target.value) ?? 20 })} />
+              </Field>
+              <Field label="מקס׳ ליום">
+                <Input type="number" dir="ltr" value={cfg.maxMessagesPerDay} onChange={(e) => upd({ maxMessagesPerDay: numOrNull(e.target.value) ?? 6 })} />
+              </Field>
+            </div>
+          </div>
+
+          {/* handoff */}
+          <div className="mt-4">
+            <Field label="מספר להעברה לאדם (ריק = המשווק המשויך לליד)">
+              <Input dir="ltr" value={cfg.handoffMarketerPhone} onChange={(e) => upd({ handoffMarketerPhone: e.target.value })} placeholder="0501234567" />
+            </Field>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={save}>
+              {busy ? "שומר…" : "שמירה"}
+            </Button>
             {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
             {err ? <span className="text-xs text-red-600">{err}</span> : null}
           </div>
