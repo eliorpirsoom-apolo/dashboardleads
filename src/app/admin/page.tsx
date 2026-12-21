@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { PageHeader, Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatTime, formatCurrency } from "@/lib/format";
+import { formatTime } from "@/lib/format";
 import { ilDayStart, ilDayEnd } from "@/lib/time";
 import { ilGreeting } from "@/lib/greeting";
 import { teamGoogleEvents, type GoogleEvent } from "@/lib/gcal";
@@ -15,10 +15,6 @@ function shortDate(d: Date): string {
     day: "2-digit",
     month: "2-digit",
   }).format(d);
-}
-
-function daysStale(updatedAt: Date): number {
-  return Math.floor((Date.now() - updatedAt.getTime()) / 86_400_000);
 }
 
 export const dynamic = "force-dynamic";
@@ -46,17 +42,21 @@ export default async function AdminDashboard() {
     ]);
 
   // הפאנלים: יומני Google של צוות המשרד (שבועיים קדימה — מזין גם את "לוז
-  // פגישות" וגם את פאנלי היום) והצעות מחיר פתוחות. כשל ביומנים לא מפיל את הסקירה.
+  // פגישות" וגם את פאנלי היום) ו-30 הלידים האחרונים בכל הלקוחות. כשל ביומנים
+  // לא מפיל את הסקירה.
   const twoWeeksAhead = new Date(dayStart.getTime() + 14 * 24 * 60 * 60 * 1000);
-  const [gcal, openQuotes] = await Promise.all([
+  const [gcal, recentLeads] = await Promise.all([
     teamGoogleEvents(dayStart.toISOString(), twoWeeksAhead.toISOString()).catch(
       () => ({ events: [] as GoogleEvent[], connections: [] as { userId: string; name: string; email: string; color: string; error: string | null }[] })
     ),
-    prisma.quote.findMany({
-      where: { status: { in: ["sent", "followup"] } },
-      orderBy: { sentAt: "desc" },
+    prisma.lead.findMany({
+      where: { archived: false },
+      orderBy: { receivedAt: "desc" },
       take: 30,
-      include: { client: { select: { name: true } } },
+      include: {
+        client: { select: { name: true, color: true } },
+        project: { select: { name: true } },
+      },
     }),
   ]);
 
@@ -221,7 +221,7 @@ export default async function AdminDashboard() {
         </div>
       </section>
 
-      {/* שורת הפאנלים: פגישות היום · עכשיו בצוות · לוז פגישות · הצעות מחיר */}
+      {/* שורת הפאנלים: פגישות היום · עכשיו בצוות · לוז פגישות · לידים אחרונים */}
       <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {/* 📅 פגישות היום — מהיומנים המחוברים + פגישות המערכת */}
         <Card className="glass-hover flex h-72 flex-col">
@@ -311,57 +311,47 @@ export default async function AdminDashboard() {
           )}
         </Card>
 
-        {/* 📄 הצעות מחיר ממתינות — הכי מוזנחת קודם */}
+        {/* 🧲 לידים אחרונים — 30 האחרונים בכל הלקוחות */}
         <Card className="glass-hover flex h-72 flex-col">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">📄 הצעות מחיר ממתינות</h2>
-            <Link href="/admin/quotes" className="text-xs font-medium text-[#3a5bd9] hover:underline">
-              לכולן ←
+            <h2 className="text-sm font-bold text-slate-900">🧲 לידים אחרונים</h2>
+            <Link href="/admin/clients" className="text-xs font-medium text-[#3a5bd9] hover:underline">
+              לכל הלקוחות ←
             </Link>
           </div>
-          {openQuotes.length === 0 ? (
+          {recentLeads.length === 0 ? (
             <p className="flex flex-1 items-center justify-center px-4 text-center text-xs text-slate-600">
-              אין הצעות פתוחות — רושמים ב&quot;הצעות מחיר&quot; בתפריט
+              אין לידים אחרונים
             </p>
           ) : (
             <div className="thin-scroll flex flex-1 flex-col gap-1.5 overflow-y-auto pl-1">
-              {openQuotes.map((q) => {
-                const days = daysStale(q.updatedAt);
-                return (
-                  <Link
-                    key={q.id}
-                    href="/admin/quotes"
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 transition hover:border-[#3a5bd9]/40"
-                  >
-                    <span className="flex-1 truncate text-xs text-slate-700">
-                      {q.recipient}
-                      <span className="text-slate-500"> · {q.title}</span>
+              {recentLeads.map((l) => (
+                <Link
+                  key={l.id}
+                  href={`/admin/clients/${l.clientId}/leads`}
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 transition hover:border-[#3a5bd9]/40"
+                  style={{ borderInlineStartColor: l.client?.color ?? "#cbd5e1", borderInlineStartWidth: 3 }}
+                >
+                  <span className="flex-1 truncate text-xs text-slate-700">
+                    {l.fullName?.trim() || l.phone || "ליד ללא שם"}
+                    <span className="text-slate-500">
+                      {" · "}
+                      {l.client?.name ?? ""}
+                      {l.project?.name ? ` / ${l.project.name}` : ""}
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-slate-600">{shortDate(q.sentAt)}</span>
-                    {q.amount ? (
-                      <span className="text-[10px] text-slate-500">{formatCurrency(q.amount)}</span>
-                    ) : null}
-                    <span
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        days >= 4
-                          ? "bg-red-500/15 text-red-600"
-                          : days >= 2
-                            ? "bg-amber-500/15 text-amber-700"
-                            : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      {days === 0 ? "היום" : `${days} ימים`}
-                    </span>
-                  </Link>
-                );
-              })}
+                  </span>
+                  {l.kind === "call" ? <span className="shrink-0 text-[10px]">📞</span> : null}
+                  <span className="shrink-0 font-mono text-[10px] text-slate-600">{shortDate(l.receivedAt)}</span>
+                  <span className="shrink-0 font-mono text-[11px] text-slate-500">{formatTime(l.receivedAt)}</span>
+                </Link>
+              ))}
             </div>
           )}
         </Card>
       </div>
 
-      {/* "היום שלי" ו"לידים אחרונים" הוסרו — החלטת הבעלים 2026-08-31:
-          לוז הלקוחות והלידים שלהם לא שייכים לסקירת המשרד. */}
+      {/* "היום שלי" הוסר (החלטת הבעלים 2026-08-31). "לידים אחרונים" הוחזר
+          2026-12-21 לבקשת הבעלים, במקום "הצעות מחיר ממתינות". */}
 
       {/* 🚀 נכנס לעבודה — רוחב מלא */}
       <div className="mt-4">
