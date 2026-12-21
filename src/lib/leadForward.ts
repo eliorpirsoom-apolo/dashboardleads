@@ -119,7 +119,16 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 // כולל: שדות גולמיים, שמות מפוענחים של הקשרים, שדות-נוחות גזורים, וכל השדות
 // המותאמים מתוך data (תחת custom + שטוחים ברמה העליונה בקידומת custom_).
 function buildEnvelope(lead: LeadForEnvelope): Record<string, unknown> {
-  const parts = (lead.fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  // שיחות טלפון מגיעות לרוב "ללא שם" — יעדים כמו n2u (getleads_utm) דורשים
+  // שם לא-ריק ודוחים בקשה בלעדיו (HTTP 500). נותנים לשיחה שם-ברירה מזהה.
+  const isCall = lead.kind === "call";
+  const displayName =
+    lead.fullName && lead.fullName.trim()
+      ? lead.fullName
+      : isCall
+        ? `ליד טלפוני${lead.phone ? " " + lead.phone : ""}`
+        : lead.fullName;
+  const parts = (displayName ?? "").trim().split(/\s+/).filter(Boolean);
   let custom: Record<string, unknown> = {};
   if (lead.data) {
     try {
@@ -128,6 +137,16 @@ function buildEnvelope(lead: LeadForEnvelope): Record<string, unknown> {
     } catch {
       /* data לא תקין — מתעלמים */
     }
+  }
+  // לשיחות אין UTM, אך יעד getleads_utm דורש מקור — ממלאים ערכי-ברירה (call)
+  // בלי לדרוס UTM אמיתי אם במקרה קיים, כדי שהשיחה תתקבל ולא תידחה.
+  if (isCall) {
+    const def = (k: string, v: string) => {
+      if (custom[k] == null || custom[k] === "") custom[k] = v;
+    };
+    def("utm_source", "call");
+    def("utm_medium", "phone");
+    def("utm_campaign", lead.callTargetName ?? lead.source?.name ?? "שיחות");
   }
   // שטוח גם ברמה העליונה (custom_<key>) כדי שמערכות שממפות שדות שטוחים יראו אותם.
   const flatCustom: Record<string, unknown> = {};
@@ -140,8 +159,8 @@ function buildEnvelope(lead: LeadForEnvelope): Record<string, unknown> {
     externalId: lead.externalId,
     kind: lead.kind,
     // --- פרטי יצירת קשר ---
-    fullName: lead.fullName,
-    name: lead.fullName, // כינוי נפוץ
+    fullName: displayName,
+    name: displayName, // כינוי נפוץ (לשיחות ללא שם — שם-ברירה מזהה)
     firstName: parts.length ? parts[0] : null,
     lastName: parts.length > 1 ? parts.slice(1).join(" ") : null,
     phone: lead.phone,
