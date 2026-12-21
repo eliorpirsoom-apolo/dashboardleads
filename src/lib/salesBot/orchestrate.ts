@@ -12,6 +12,31 @@ import { generateBotReply } from "./reply";
 import { type SalesBotKnowledge } from "./prompt";
 import { normalizePhone, type NormalizedInbound } from "./inbound";
 
+// תור בתמלול: מי דיבר, מה נאמר, מתי, וכוונה/האם נשלח (לתורי בוט).
+export interface TranscriptTurn {
+  role: "lead" | "bot";
+  text: string;
+  at: string; // ISO
+  intent?: string;
+  sent?: boolean; // תורי בוט: במצב יבש תמיד false
+}
+
+function appendTranscript(prev: string | null, turns: TranscriptTurn[]): string {
+  let arr: TranscriptTurn[] = [];
+  if (prev) {
+    try {
+      const v = JSON.parse(prev);
+      if (Array.isArray(v)) arr = v as TranscriptTurn[];
+    } catch {
+      /* תמלול קודם לא תקין — מתחילים נקי */
+    }
+  }
+  arr.push(...turns);
+  // גבול בטיחות: שומרים עד 200 תורים אחרונים.
+  if (arr.length > 200) arr = arr.slice(arr.length - 200);
+  return JSON.stringify(arr);
+}
+
 export interface HandleResult {
   handled: boolean;
   reason?: string; // למה לא טופל (no_lead / no_bot / disabled / opted_out / no_text)
@@ -146,6 +171,20 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
         console.error("[salesbot:reply:error]", (e as Error).message);
       }
     }
+
+    // תמלול: תור הליד, ואם חושבה תשובה — גם תור הבוט (במצב יבש sent=false).
+    const now = new Date();
+    const turns: TranscriptTurn[] = [{ role: "lead", text, at: now.toISOString() }];
+    if (replyPreview) {
+      turns.push({ role: "bot", text: replyPreview, at: new Date().toISOString(), intent: turn.replyIntent, sent: !dryRun });
+    }
+    await prisma.leadConversation.update({
+      where: { leadId: lead.id },
+      data: {
+        transcript: appendTranscript(convo.transcript, turns),
+        ...(replyPreview && !dryRun ? { lastOutboundAt: now } : {}),
+      },
+    });
 
     console.log(
       "[salesbot:dryturn]",

@@ -1197,6 +1197,8 @@ model LeadConversation {
 
   // סלוטים שנאספו (JSON): rooms, goal, budget, occupancy, area, maturity, propertyToSell
   slots String?
+  // תמלול השיחה (JSON array): [{ role:"lead"|"bot", text, at, intent?, sent? }]
+  transcript String?
 
   messageCount    Int       @default(0)
   lastInboundAt   DateTime? // הודעה אחרונה מהליד
