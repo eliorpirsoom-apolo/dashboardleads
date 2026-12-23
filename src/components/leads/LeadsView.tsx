@@ -11,6 +11,18 @@ import { fireConfetti } from "@/lib/confetti";
 import LeadDrawer from "./LeadDrawer";
 import ImportLeadsModal from "./ImportLeadsModal";
 
+// תוויות תאריך קצרות לרצועת ההשוואה (from/to בפורמט YYYY-MM-DD).
+function dmy(s: string): string {
+  if (!s) return "";
+  const [, m, d] = s.split("-");
+  return `${d}/${m}`;
+}
+function dateLabel(a: string, b: string): string {
+  if (!a && !b) return "כל התקופה";
+  if (a === b) return dmy(a);
+  return `${dmy(a)}–${dmy(b)}`;
+}
+
 export interface StatusOpt {
   id: string;
   name: string;
@@ -151,6 +163,12 @@ export default function LeadsView({
   // פילטר תקופה מהיר (כמו בליד מנג'ר): בחירה מציבה from/to; "טווח תאריכים"
   // חושף את שני שדות התאריך לבחירה חופשית.
   const [datePreset, setDatePreset] = useState("today");
+  // מצב השוואה: רצועת ספירה של התקופה הנוכחית מול תקופת-השוואה (ב').
+  const [compare, setCompare] = useState(false);
+  const [compareAuto, setCompareAuto] = useState(true); // ב = התקופה שלפני הנוכחית, באורך זהה
+  const [compareFrom, setCompareFrom] = useState("");
+  const [compareTo, setCompareTo] = useState("");
+  const [compareCount, setCompareCount] = useState<number | null>(null);
 
   function applyDatePreset(preset: string) {
     setDatePreset(preset);
@@ -166,6 +184,8 @@ export default function LeadsView({
         setFrom(fmt(day(-1))); setTo(fmt(day(-1))); break;
       case "last7":
         setFrom(fmt(day(-6))); setTo(fmt(now)); break;
+      case "prev7":
+        setFrom(fmt(day(-13))); setTo(fmt(day(-7))); break;
       case "thisMonth":
         setFrom(fmt(new Date(now.getFullYear(), now.getMonth(), 1))); setTo(fmt(now)); break;
       case "lastMonth":
@@ -201,6 +221,44 @@ export default function LeadsView({
     if (to) p.set("to", to);
     return p;
   }, [clientId, page, pageSize, q, statusId, channel, campaignId, assigneeId, projectId, showArchived, from, to]);
+
+  // תקופת-השוואה אוטומטית: התקופה שלפני [from..to], באורך זהה.
+  useEffect(() => {
+    if (!compare || !compareAuto) return;
+    if (!from || !to) { setCompareFrom(""); setCompareTo(""); return; }
+    const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+    const f = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const a0 = parse(from), a1 = parse(to);
+    const lenDays = Math.round((a1.getTime() - a0.getTime()) / 86_400_000) + 1;
+    const b1 = new Date(a0.getFullYear(), a0.getMonth(), a0.getDate() - 1);
+    const b0 = new Date(a0.getFullYear(), a0.getMonth(), a0.getDate() - lenDays);
+    setCompareFrom(f(b0)); setCompareTo(f(b1));
+  }, [compare, compareAuto, from, to]);
+
+  // פרמטרים לספירת תקופת-ההשוואה: אותם פילטרים, טווח ב'.
+  const compareParams = useMemo(() => {
+    if (!compare || !compareFrom || !compareTo) return null;
+    const p = new URLSearchParams({ clientId, page: "1", pageSize: "10" });
+    if (q) p.set("q", q);
+    if (statusId) p.set("statusId", statusId);
+    if (channel) p.set("channel", channel);
+    if (campaignId) p.set("campaignId", campaignId);
+    if (assigneeId) p.set("assigneeId", assigneeId);
+    if (projectId) p.set("projectId", projectId);
+    if (showArchived) p.set("archived", "true");
+    p.set("from", compareFrom);
+    p.set("to", compareTo);
+    return p.toString();
+  }, [compare, compareFrom, compareTo, clientId, q, statusId, channel, campaignId, assigneeId, projectId, showArchived]);
+
+  useEffect(() => {
+    if (!compareParams) { setCompareCount(null); return; }
+    let cancelled = false;
+    api<{ total: number }>(`/api/leads?${compareParams}`)
+      .then((d) => { if (!cancelled) setCompareCount(d.total); })
+      .catch(() => { if (!cancelled) setCompareCount(null); });
+    return () => { cancelled = true; };
+  }, [compareParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -385,6 +443,7 @@ export default function LeadsView({
               <option value="today">היום</option>
               <option value="yesterday">אתמול</option>
               <option value="last7">7 ימים אחרונים</option>
+              <option value="prev7">7 ימים קודמים</option>
               <option value="thisMonth">חודש נוכחי</option>
               <option value="lastMonth">חודש קודם</option>
               <option value="last30">30 ימים אחרונים</option>
@@ -409,6 +468,14 @@ export default function LeadsView({
           </>
         ) : null}
         <div className="mr-auto flex flex-wrap gap-2">
+          <Button
+            variant="ghost"
+            type="button"
+            onClick={() => setCompare((v) => !v)}
+            className={compare ? "!border-[#3a5bd9]/60 !text-[#3a5bd9]" : ""}
+          >
+            ⇄ השוואה
+          </Button>
           <Button
             variant="ghost"
             type="button"
@@ -541,6 +608,59 @@ export default function LeadsView({
           <button onClick={() => setSelected(new Set())} className="mr-auto text-xs text-slate-500 hover:text-slate-600">
             ניקוי בחירה
           </button>
+        </div>
+      ) : null}
+
+      {/* רצועת השוואת תקופות */}
+      {compare ? (
+        <div className="mb-3 rounded-2xl border border-[#3a5bd9]/20 bg-[#3a5bd9]/[0.03] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            <span className="font-bold text-[#3a5bd9]">⇄ השוואת תקופות</span>
+            <span className="text-slate-700">
+              תקופה נוכחית: <b className="text-slate-900">{total}</b> לידים
+              <span className="text-slate-400"> ({dateLabel(from, to)})</span>
+            </span>
+            <span className="text-slate-700">
+              תקופה להשוואה: <b className="text-slate-900">{compareCount ?? "…"}</b> לידים
+              <span className="text-slate-400"> ({dateLabel(compareFrom, compareTo)})</span>
+            </span>
+            {compareCount != null ? (() => {
+              const diff = total - compareCount;
+              const pct = compareCount > 0 ? Math.round((diff / compareCount) * 100) : null;
+              const flat = diff === 0;
+              const up = diff > 0;
+              return (
+                <span
+                  className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
+                    flat
+                      ? "bg-slate-100 text-slate-500"
+                      : up
+                        ? "bg-emerald-500/15 text-emerald-600"
+                        : "bg-red-500/15 text-red-600"
+                  }`}
+                >
+                  {flat
+                    ? "ללא שינוי"
+                    : `${up ? "▲" : "▼"} ${pct != null ? `${Math.abs(pct)}%` : ""} (${diff > 0 ? "+" : ""}${diff})`}
+                </span>
+              );
+            })() : null}
+            <label className="mr-auto flex items-center gap-1.5 text-xs text-slate-600">
+              <input type="checkbox" checked={compareAuto} onChange={(e) => setCompareAuto(e.target.checked)} />
+              תקופה קודמת אוטומטית
+            </label>
+            {!compareAuto ? (
+              <div className="flex items-center gap-2">
+                <div className="w-32">
+                  <Input type="date" value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)} />
+                </div>
+                <span className="text-slate-400">—</span>
+                <div className="w-32">
+                  <Input type="date" value={compareTo} onChange={(e) => setCompareTo(e.target.value)} />
+                </div>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
