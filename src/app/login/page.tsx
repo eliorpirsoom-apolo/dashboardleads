@@ -26,12 +26,12 @@ export default async function LoginPage({
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          {/* לוגו אפולו — שחור על שקוף, מהופך ללבן על הרקע הכהה. */}
+          {/* לוגו אפולו המלא (עם הסלוגן) — שחור על שקוף, על רקע בהיר. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/brand/apollo-logo.png"
-            alt="Apollo"
-            className="mx-auto mb-3 h-9 w-auto"
+            src="/brand/apollo-logo-full.png"
+            alt="Apollo — מדברים תוצאות. נקודה"
+            className="mx-auto mb-4 h-16 w-auto"
           />
           {/* השם והתיאור נדרשים כטקסט גלוי — אימות אפליקציית ה-OAuth של Google
               בודק שהשם "Apollo CRM" ומטרת האפליקציה מופיעים בדף הבית. */}
