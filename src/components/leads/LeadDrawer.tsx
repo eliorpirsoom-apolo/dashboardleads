@@ -122,6 +122,46 @@ interface LeadDoc {
   uploadedBy: { name: string } | null;
 }
 
+interface BotTurn {
+  role: "lead" | "bot";
+  text: string;
+  at: string;
+  intent?: string;
+  sent?: boolean;
+}
+interface BotConversation {
+  state: string;
+  slots: Record<string, unknown>;
+  transcript: BotTurn[];
+  messageCount: number;
+  lastInboundAt: string | null;
+  lastOutboundAt: string | null;
+  optedOut: boolean;
+  handoffReason: string | null;
+  sessionExpiresAt: string | null;
+  updatedAt: string;
+}
+const BOT_STATE_LABELS: Record<string, string> = {
+  new: "חדש",
+  opener_sent: "נשלחה פתיחה",
+  engaged: "בשיחה",
+  qualifying: "באיסוף פרטים",
+  meeting_offered: "הוצעה פגישה",
+  handed_off: "הועבר לאדם",
+  opted_out: "ביקש הסרה",
+  stalled: "תקוע",
+  done: "הושלם",
+};
+const BOT_SLOT_LABELS: Record<string, string> = {
+  rooms: "חדרים",
+  goal: "מטרה",
+  budget: "תקציב",
+  occupancy: "מגורים/השקעה",
+  area: "אזור",
+  maturity: "בשלות",
+  propertyToSell: "נכס למכירה",
+};
+
 export default function LeadDrawer({
   leadId,
   statuses,
@@ -146,6 +186,13 @@ export default function LeadDrawer({
   const [error, setError] = useState("");
   // חיווי שיגור חוזר ליעדים — באנר קבוע בראש הכרטיס (הצלחה / ללא יעד / כשל).
   const [forwardMsg, setForwardMsg] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  // שיחת בוט המכירות של הליד (אם קיימת) — נטענת בנפרד מה-API.
+  const [convo, setConvo] = useState<BotConversation | null>(null);
+  useEffect(() => {
+    api<{ conversation: BotConversation | null }>(`/api/leads/${leadId}/conversation`)
+      .then((d) => setConvo(d.conversation))
+      .catch(() => setConvo(null));
+  }, [leadId]);
   const [sched, setSched] = useState({
     type: "callback",
     dueAt: "",
@@ -707,6 +754,71 @@ export default function LeadDrawer({
                     </div>
                   </details>
                 ) : null}
+              </div>
+            ) : null}
+
+            {/* 🤖 שיחת בוט המכירות — תמלול + מצב + סלוטים (קריאה בלבד) */}
+            {convo ? (
+              <div className="mb-3 rounded-xl border border-[#3a5bd9]/20 bg-[#3a5bd9]/[0.03] p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[#3a5bd9]">🤖 שיחת הבוט</span>
+                  <span className="rounded-full bg-[#3a5bd9]/10 px-2 py-0.5 text-[11px] font-semibold text-[#3a5bd9]">
+                    {BOT_STATE_LABELS[convo.state] ?? convo.state}
+                  </span>
+                  {convo.optedOut ? (
+                    <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-bold text-red-600">
+                      ביקש הסרה
+                    </span>
+                  ) : null}
+                  <span className="text-[11px] text-slate-400">{convo.messageCount} הודעות</span>
+                </div>
+
+                {Object.keys(convo.slots).length > 0 ? (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {Object.entries(convo.slots).map(([k, v]) =>
+                      v == null || v === "" ? null : (
+                        <span
+                          key={k}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600"
+                        >
+                          <b className="text-slate-500">{BOT_SLOT_LABELS[k] ?? k}:</b> {String(v)}
+                        </span>
+                      )
+                    )}
+                  </div>
+                ) : null}
+
+                {convo.handoffReason ? (
+                  <p className="mb-2 text-[11px] text-amber-700">סיבת העברה לאדם: {convo.handoffReason}</p>
+                ) : null}
+
+                {convo.transcript.length > 0 ? (
+                  <div className="thin-scroll flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+                    {convo.transcript.map((t, i) => {
+                      const isLead = t.role === "lead";
+                      return (
+                        <div key={i} className={`flex ${isLead ? "justify-start" : "justify-end"}`}>
+                          <div
+                            className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-xs ${
+                              isLead
+                                ? "border border-slate-200 bg-white text-slate-700"
+                                : "bg-[#3a5bd9] text-white"
+                            }`}
+                          >
+                            <div className="whitespace-pre-line">{t.text}</div>
+                            <div className={`mt-0.5 text-[9px] ${isLead ? "text-slate-400" : "text-white/70"}`}>
+                              {isLead ? "ליד" : "בוט"}
+                              {t.at ? ` · ${formatDateTime(t.at)}` : ""}
+                              {!isLead && t.sent === false ? " · יבש (לא נשלח)" : ""}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">אין עדיין הודעות בשיחה.</p>
+                )}
               </div>
             ) : null}
 
