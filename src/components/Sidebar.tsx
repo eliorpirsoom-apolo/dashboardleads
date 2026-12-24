@@ -93,7 +93,7 @@ export default function Sidebar({
         />
       ) : null}
       <div>
-        {/* לוגו המשרד — שחור על שקוף, מהופך ללבן על הרקע הכהה. */}
+        {/* לוגו המשרד — שחור על שקוף, על רקע בהיר. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/brand/apollo-logo.png"
