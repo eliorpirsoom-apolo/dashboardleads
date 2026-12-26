@@ -395,6 +395,23 @@ export async function ingestInboundWhatsapp(
             ).catch(() => {});
           }
         }
+        // בוט המכירות (אם דלוק לפרויקט) — מגיב אוטומטית. מגודר ב-orchestrate:
+        // no-op כשהבוט כבוי/ב-opt-out; במצב dryRun מחשב ומתעד בלבד. import דינמי
+        // כדי לשבור תלות מעגלית (orchestrate → send → whatsapp).
+        try {
+          const { maybeHandleSalesBot } = await import("./salesBot/orchestrate");
+          await maybeHandleSalesBot({
+            fromPhone: phone,
+            toPhone: null,
+            text: body,
+            messageId: idMessage,
+            timestamp: null,
+            channel: "whatsapp",
+            raw: payload,
+          });
+        } catch (e) {
+          console.error("[salesbot:greenapi]", e);
+        }
         return { stored: true, reason: "lead-chat" };
       }
     }

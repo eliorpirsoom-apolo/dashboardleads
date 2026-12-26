@@ -12,7 +12,7 @@ import { generateBotReply } from "./reply";
 import { type SalesBotKnowledge } from "./prompt";
 import { normalizePhone, type NormalizedInbound } from "./inbound";
 import { evaluateSendGuards } from "./guards";
-import { sendWhatsApp, inforuConfigured } from "./send";
+import { sendBotMessage } from "./send";
 
 // תור בתמלול: מי דיבר, מה נאמר, מתי, וכוונה/האם נשלח (לתורי בוט).
 export interface TranscriptTurn {
@@ -60,7 +60,7 @@ async function findLeadByPhone(fromPhone: string | null) {
   return prisma.lead.findFirst({
     where: { phone: { in: candidates } },
     orderBy: { receivedAt: "desc" },
-    select: { id: true, projectId: true, fullName: true },
+    select: { id: true, projectId: true, clientId: true, fullName: true },
   });
 }
 
@@ -115,6 +115,7 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
           select: {
             enabled: true,
             dryRun: true,
+            channel: true,
             senderPhone: true,
             repName: true,
             developerName: true,
@@ -200,10 +201,11 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
         sendNote = "יבש";
       } else if (!guard.allowed) {
         sendNote = `חסום: ${guard.reason}${guard.detail ? " (" + guard.detail + ")" : ""}`;
-      } else if (!inforuConfigured()) {
-        sendNote = "InforU לא מוגדר";
       } else {
-        const r = await sendWhatsApp({
+        const r = await sendBotMessage({
+          channel: project.salesBot.channel,
+          projectId: lead.projectId,
+          clientId: lead.clientId,
           to: inbound.fromPhone ?? "",
           text: replyPreview,
           senderPhone: project.salesBot.senderPhone,

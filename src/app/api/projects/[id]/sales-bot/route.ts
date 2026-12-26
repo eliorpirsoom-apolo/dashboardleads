@@ -20,7 +20,7 @@ async function loadProject(id: string) {
 const DEFAULTS = {
   enabled: false,
   dryRun: true,
-  channel: "inforu",
+  channel: "greenapi",
   senderPhone: "",
   openerTemplateName: "",
   systemPromptExtra: "",
@@ -73,6 +73,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
 const PatchBody = z.object({
   enabled: z.boolean().optional(),
   dryRun: z.boolean().optional(),
+  channel: z.enum(["greenapi", "meta", "inforu"]).optional(),
   senderPhone: z.string().max(40).nullable().optional(),
   openerTemplateName: z.string().max(120).nullable().optional(),
   systemPromptExtra: z.string().max(4000).nullable().optional(),
@@ -104,6 +105,7 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   const data: Record<string, unknown> = {};
   if (b.enabled !== undefined) data.enabled = b.enabled;
   if (b.dryRun !== undefined) data.dryRun = b.dryRun;
+  if (b.channel !== undefined) data.channel = b.channel;
   if (b.senderPhone !== undefined) data.senderPhone = cleanStr(b.senderPhone);
   if (b.openerTemplateName !== undefined) data.openerTemplateName = cleanStr(b.openerTemplateName);
   if (b.systemPromptExtra !== undefined) data.systemPromptExtra = cleanStr(b.systemPromptExtra);

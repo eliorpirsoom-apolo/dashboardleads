@@ -10,7 +10,7 @@ import {
   outboundInLast24h,
   evaluateSendGuards,
 } from "../src/lib/salesBot/guards";
-import { inforuBasicAuth, inforuConfigured } from "../src/lib/salesBot/send";
+import { inforuBasicAuth, inforuConfigured, metaConfigured, sendBotMessage } from "../src/lib/salesBot/send";
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -98,4 +98,47 @@ check("INFORU_BASIC גובר", () => {
   assert.equal(inforuBasicAuth(), "PRESET");
 });
 
-console.log(`\nכל הבדיקות עברו (${passed}).`);
+async function acheck(name: string, fn: () => Promise<void>) {
+  await fn();
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
+
+(async () => {
+  console.log("sendBotMessage dispatcher (ללא רשת/DB):");
+  await acheck("ללא to/text → missing_to_or_text", async () => {
+    const r = await sendBotMessage({ channel: "greenapi", projectId: "p1", to: "", text: "" });
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "missing_to_or_text");
+  });
+  await acheck("meta לא מוגדר → meta_not_configured", async () => {
+    delete process.env.WHATSAPP_CLOUD_TOKEN;
+    delete process.env.WHATSAPP_CLOUD_PHONE_ID;
+    const r = await sendBotMessage({ channel: "meta", projectId: "p1", to: "0501234567", text: "hi" });
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "meta_not_configured");
+  });
+  await acheck("inforu לא מוגדר → inforu_not_configured", async () => {
+    delete process.env.INFORU_BASIC;
+    delete process.env.INFORU_USER;
+    delete process.env.INFORU_TOKEN;
+    const r = await sendBotMessage({ channel: "inforu", projectId: "p1", to: "0501234567", text: "hi" });
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "inforu_not_configured");
+  });
+  await acheck("ערוץ לא מוכר → unknown_channel", async () => {
+    const r = await sendBotMessage({ channel: "sms", projectId: "p1", to: "0501234567", text: "hi" });
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "unknown_channel_sms");
+  });
+  await acheck("metaConfigured משקף env", async () => {
+    delete process.env.WHATSAPP_CLOUD_TOKEN;
+    delete process.env.WHATSAPP_CLOUD_PHONE_ID;
+    assert.equal(metaConfigured(), false);
+    process.env.WHATSAPP_CLOUD_TOKEN = "t";
+    process.env.WHATSAPP_CLOUD_PHONE_ID = "123";
+    assert.equal(metaConfigured(), true);
+  });
+
+  console.log(`\nכל הבדיקות עברו (${passed}).`);
+})();
