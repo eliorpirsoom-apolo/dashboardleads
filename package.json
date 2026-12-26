@@ -15,7 +15,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:migration:init": "node scripts/gen-postgres-migration.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
-    "test:salesbot": "tsx scripts/salesbot-engine-test.ts && tsx scripts/salesbot-inbound-test.ts",
+    "test:salesbot": "tsx scripts/salesbot-engine-test.ts && tsx scripts/salesbot-inbound-test.ts && tsx scripts/salesbot-guards-test.ts",
     "receipts:upload": "node scripts/receipts-uploader.mjs",
     "import:legacy": "node --experimental-sqlite scripts/import-legacy.mjs",
     "test:social": "tsx scripts/social-subscription-test.ts && tsx scripts/social-drafts-test.ts && tsx scripts/social-send-test.ts && tsx scripts/social-webhook-test.ts"

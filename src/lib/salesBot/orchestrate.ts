@@ -11,6 +11,8 @@ import { runDryTurn, type ConversationState, type Slots } from "./engine";
 import { generateBotReply } from "./reply";
 import { type SalesBotKnowledge } from "./prompt";
 import { normalizePhone, type NormalizedInbound } from "./inbound";
+import { evaluateSendGuards } from "./guards";
+import { sendWhatsApp, inforuConfigured } from "./send";
 
 // תור בתמלול: מי דיבר, מה נאמר, מתי, וכוונה/האם נשלח (לתורי בוט).
 export interface TranscriptTurn {
@@ -18,7 +20,8 @@ export interface TranscriptTurn {
   text: string;
   at: string; // ISO
   intent?: string;
-  sent?: boolean; // תורי בוט: במצב יבש תמיד false
+  sent?: boolean; // תורי בוט: האם ההודעה נשלחה בפועל
+  note?: string; // תורי בוט: הערת סטטוס (יבש / חסום / שגיאת שליחה / מזהה ספק)
 }
 
 function appendTranscript(prev: string | null, turns: TranscriptTurn[]): string {
@@ -44,7 +47,8 @@ export interface HandleResult {
   state?: ConversationState;
   replyIntent?: string;
   dryRun?: boolean;
-  sent?: boolean; // תמיד false בשלב זה
+  sent?: boolean; // האם ההודעה נשלחה בפועל (רק במצב חי)
+  blocked?: string; // סיבת חסימת שליחה ע"י המעקות (quiet_hours / *_cap)
 }
 
 // מאתר ליד לפי מספר הטלפון של השולח, בכמה פורמטים אפשריים.
@@ -111,6 +115,7 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
           select: {
             enabled: true,
             dryRun: true,
+            senderPhone: true,
             repName: true,
             developerName: true,
             apartmentsCount: true,
@@ -119,6 +124,10 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
             area: true,
             parking: true,
             systemPromptExtra: true,
+            quietStartHour: true,
+            quietEndHour: true,
+            maxMessagesPerConversation: true,
+            maxMessagesPerDay: true,
           },
         },
         unitTypes: { select: { name: true, rooms: true } },
@@ -142,8 +151,8 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
       incoming: text,
     });
 
-    // עדכון מצב השיחה בלבד (טבלה חדשה — אין נגיעה בנתונים קיימים).
-    await prisma.leadConversation.update({
+    // עדכון מצב השיחה (טבלה חדשה — אין נגיעה בנתונים קיימים).
+    const updated = await prisma.leadConversation.update({
       where: { leadId: lead.id },
       data: {
         state: turn.state,
@@ -155,9 +164,9 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
     });
 
     const dryRun = project.salesBot.dryRun;
+    const live = !dryRun; // הבוט כבר enabled (יצאנו מוקדם אם כבוי)
 
-    // חישוב תשובת הבוט — רק אם יש כוונת מענה ו-OpenAI מוגדר. לא שולח לעולם
-    // בשלב זה; במצב יבש מתעד ללוג בלבד.
+    // חישוב תשובת הבוט — רק אם יש כוונת מענה ו-OpenAI מוגדר.
     let replyPreview: string | null = null;
     if (turn.shouldReply && aiConfigured()) {
       const history: ChatTurn[] = [{ role: "user", content: text }];
@@ -172,40 +181,86 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
       }
     }
 
-    // תמלול: תור הליד, ואם חושבה תשובה — גם תור הבוט (במצב יבש sent=false).
+    // מעקות שליחה (שעות שקט + תקרות). מחושבות תמיד; נאכפות רק במצב חי.
+    const prevTurns = parseTranscript(convo.transcript);
+    const guard = evaluateSendGuards({
+      startHour: project.salesBot.quietStartHour,
+      endHour: project.salesBot.quietEndHour,
+      messageCount: updated.messageCount,
+      maxPerConversation: project.salesBot.maxMessagesPerConversation,
+      transcript: prevTurns,
+      maxPerDay: project.salesBot.maxMessagesPerDay,
+    });
+
+    // החלטת שליחה: רק במצב חי, אם המעקות עברו ו-InforU מוגדר. אחרת לא שולח.
+    let sent = false;
+    let sendNote: string | undefined;
+    if (replyPreview) {
+      if (!live) {
+        sendNote = "יבש";
+      } else if (!guard.allowed) {
+        sendNote = `חסום: ${guard.reason}${guard.detail ? " (" + guard.detail + ")" : ""}`;
+      } else if (!inforuConfigured()) {
+        sendNote = "InforU לא מוגדר";
+      } else {
+        const r = await sendWhatsApp({
+          to: inbound.fromPhone ?? "",
+          text: replyPreview,
+          senderPhone: project.salesBot.senderPhone,
+        });
+        sent = r.ok;
+        sendNote = r.ok
+          ? r.providerMessageId
+            ? `נשלח (${r.providerMessageId})`
+            : "נשלח"
+          : `שגיאת שליחה: ${r.error}`;
+      }
+    }
+
+    // תמלול: תור הליד, ואם חושבה תשובה — גם תור הבוט עם סטטוס השליחה.
     const now = new Date();
     const turns: TranscriptTurn[] = [{ role: "lead", text, at: now.toISOString() }];
     if (replyPreview) {
-      turns.push({ role: "bot", text: replyPreview, at: new Date().toISOString(), intent: turn.replyIntent, sent: !dryRun });
+      turns.push({
+        role: "bot",
+        text: replyPreview,
+        at: new Date().toISOString(),
+        intent: turn.replyIntent,
+        sent,
+        note: sendNote,
+      });
     }
     await prisma.leadConversation.update({
       where: { leadId: lead.id },
       data: {
         transcript: appendTranscript(convo.transcript, turns),
-        ...(replyPreview && !dryRun ? { lastOutboundAt: now } : {}),
+        ...(sent ? { lastOutboundAt: now } : {}),
       },
     });
 
     console.log(
-      "[salesbot:dryturn]",
+      "[salesbot:turn]",
       JSON.stringify({
         leadId: lead.id,
         state: turn.state,
         replyIntent: turn.replyIntent,
         slots: turn.slots,
         dryRun,
+        guard: guard.allowed ? "ok" : guard.reason,
+        sent,
+        sendNote,
         replyPreview: replyPreview ? replyPreview.slice(0, 500) : null,
       })
     );
 
-    // שליחה אמיתית — טרם קיימת בכוונה. dryRun בולם כל שליחה.
     return {
       handled: true,
       leadId: lead.id,
       state: turn.state,
       replyIntent: turn.replyIntent,
       dryRun,
-      sent: false,
+      sent,
+      blocked: guard.allowed ? undefined : guard.reason,
     };
   } catch (e) {
     console.error("[salesbot:orchestrate:error]", (e as Error).message);
@@ -219,5 +274,15 @@ function safeJson(s: string): Slots {
     return v && typeof v === "object" ? (v as Slots) : {};
   } catch {
     return {};
+  }
+}
+
+function parseTranscript(s: string | null): TranscriptTurn[] {
+  if (!s) return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? (v as TranscriptTurn[]) : [];
+  } catch {
+    return [];
   }
 }
