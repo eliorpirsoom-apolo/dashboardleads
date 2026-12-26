@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // שליחת הודעות הבוט — מנתב ספק מתחלף (channel):
 //   • "greenapi" (ברירת מחדל) — דרך תשתית ה-WhatsApp הקיימת, ממופע הפרויקט/
-//     הלקוח בלבד (לעולם לא ממספר הסוכנות — אינווריאנט).
+//     הלקוח בלבד (לעולם לא ממספר הסוכנות — אינווריאנט; מתג בדיקה בלבד
+//     SALESBOT_ALLOW_AGENCY=1 מתיר נפילה למספר הסוכנות לניסוי חי).
 //   • "meta"     — WhatsApp Cloud API הרשמי של מטא (דורש WABA + טוקן).
 //   • "inforu"   — ערוץ legacy אופציונלי (נשמר לתאימות).
 //
@@ -10,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import { sendWhatsappRaw } from "@/lib/whatsapp";
-import { resolveWaInstance } from "@/lib/wa/instances";
+import { resolveWaInstance, agencyWaCreds } from "@/lib/wa/instances";
 
 export type BotChannel = "greenapi" | "inforu" | "meta";
 
@@ -42,12 +43,24 @@ function toIntl(phone: string): string {
 // Green API — הערוץ הילידי. שולח ממופע הפרויקט/הלקוח בלבד (allowAgency=false).
 // ===========================================================================
 async function sendViaGreenApi(input: BotSendInput): Promise<SendResult> {
-  const creds = await resolveWaInstance({
+  // אינווריאנט: שליחה ממופע הפרויקט/הלקוח בלבד.
+  let creds = await resolveWaInstance({
     projectId: input.projectId,
     clientId: input.clientId ?? undefined,
-    allowAgency: false, // אינווריאנט: לעולם לא ממספר הסוכנות
+    allowAgency: false,
   });
+
+  // מתג בדיקה בלבד (SALESBOT_ALLOW_AGENCY=1): אם לפרויקט אין מופע משלו, מותר
+  // ליפול למספר הסוכנות (למשל המספר של אפולו) כדי להתנסות חי. כבוי כברירת מחדל;
+  // אינו משפיע על פרויקט שיש לו מופע משלו. מוסר אחרי הניסוי.
+  let usedAgency = false;
+  if (!creds && process.env.SALESBOT_ALLOW_AGENCY === "1") {
+    creds = agencyWaCreds();
+    usedAgency = Boolean(creds);
+  }
+
   if (!creds) return { ok: false, error: "no_project_wa_instance" };
+  if (usedAgency) console.warn("[salesbot:test] שליחה ממספר הסוכנות (SALESBOT_ALLOW_AGENCY)");
   const r = await sendWhatsappRaw(input.to, input.text, creds);
   return { ok: r.ok, providerMessageId: r.idMessage, error: r.error };
 }
