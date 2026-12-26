@@ -128,6 +128,7 @@ interface BotTurn {
   at: string;
   intent?: string;
   sent?: boolean;
+  note?: string;
 }
 interface BotConversation {
   state: string;
@@ -809,7 +810,7 @@ export default function LeadDrawer({
                             <div className={`mt-0.5 text-[9px] ${isLead ? "text-slate-400" : "text-white/70"}`}>
                               {isLead ? "ליד" : "בוט"}
                               {t.at ? ` · ${formatDateTime(t.at)}` : ""}
-                              {!isLead && t.sent === false ? " · יבש (לא נשלח)" : ""}
+                              {!isLead && t.note ? ` · ${t.note}` : !isLead && t.sent === false ? " · לא נשלח" : ""}
                             </div>
                           </div>
                         </div>

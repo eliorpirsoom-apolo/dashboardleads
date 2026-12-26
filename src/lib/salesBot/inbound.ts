@@ -19,7 +19,7 @@ export interface NormalizedInbound {
 // הסכמה האמיתית של InforU מהלוג.
 const KEYS = {
   fromPhone: ["from", "sender", "phone", "msisdn", "source", "phonenumber", "sendernumber", "customerphone", "mobile", "fromphone"],
-  toPhone: ["to", "recipient", "destination", "did", "businessnumber", "number", "tophone", "target"],
+  toPhone: ["to", "recipient", "destination", "did", "businessnumber", "number", "tophone", "target", "shortcode"],
   text: ["text", "body", "message", "content", "messagetext", "msg", "messagebody"],
   messageId: ["messageid", "id", "msgid", "message_id", "mid"],
   timestamp: ["timestamp", "time", "date", "createdat", "datetime", "receivedat"],
