@@ -1111,6 +1111,7 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
         json: {
           enabled: cfg.enabled,
           dryRun: cfg.dryRun,
+          channel: cfg.channel,
           senderPhone: cfg.senderPhone,
           openerTemplateName: cfg.openerTemplateName,
           systemPromptExtra: cfg.systemPromptExtra,
@@ -1255,6 +1256,25 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
                 />
               </Field>
             </div>
+          </div>
+
+          {/* ערוץ שליחה */}
+          <div className="mt-4">
+            <Field label="ערוץ שליחה">
+              <select
+                dir="rtl"
+                value={cfg.channel}
+                onChange={(e) => upd({ channel: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+              >
+                <option value="greenapi">Green API — ממופע הפרויקט (ברירת מחדל)</option>
+                <option value="meta">WhatsApp רשמי (Meta Cloud API)</option>
+                <option value="inforu">InforU (legacy)</option>
+              </select>
+            </Field>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Green API שולח ממספר הפרויקט ועובד מיד. ״רשמי״ דורש הקמת WABA במטא. InforU — ערוץ ישן.
+            </p>
           </div>
 
           {/* פתיחה + שולח */}

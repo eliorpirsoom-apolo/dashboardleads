@@ -1156,7 +1156,7 @@ model ProjectSalesBot {
 
   enabled Boolean @default(false) // מתג ראשי — כבוי כברירת מחדל
   dryRun  Boolean @default(true) // מצב יבש: מחשב ומתעד, לא שולח
-  channel String  @default("inforu") // ערוץ שליחה: "inforu"
+  channel String  @default("greenapi") // ערוץ שליחה: "greenapi" | "meta" | "inforu"
 
   senderPhone        String? // מספר ה-WABA השולח (05x) — לרפרנס/תצוגה
   openerTemplateName String? // שם תבנית הפתיחה המאושרת במטא (לליד קר)
