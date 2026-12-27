@@ -1228,7 +1228,15 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
 
           {/* ידע מובנה על הפרויקט */}
           <div className="mt-4">
-            <p className="mb-2 text-xs font-semibold text-slate-600">ידע מובנה על הפרויקט</p>
+            <p className="mb-1 text-xs font-semibold text-slate-600">ידע מובנה על הפרויקט</p>
+            <p className="mb-2 text-[11px] text-slate-400">
+              ככל שהידע מלא יותר (אזור, סוגי יחידות, מידע נוסף) — הבוט מדייק יותר ונמנע מתשובות כלליות או מהמצאה.
+            </p>
+            {cfg.enabled && !cfg.area && !cfg.systemPromptExtra && cfg.apartmentsCount == null ? (
+              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-700">
+                ⚠️ הבוט דלוק אך הידע על הפרויקט כמעט ריק — מומלץ למלא לפני שליחה חיה, אחרת התשובות יהיו כלליות.
+              </p>
+            ) : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Field label="כמות דירות">
                 <Input
