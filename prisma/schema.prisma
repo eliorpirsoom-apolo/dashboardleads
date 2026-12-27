@@ -1163,6 +1163,7 @@ model ProjectSalesBot {
   systemPromptExtra  String? // תוספת חופשית ל-system prompt (ידע/סגנון)
   repName            String? // שם הנציג שהבוט מזדהה בו (למשל "איציק")
   developerName      String? // היזם/חברה (למשל "ארזי הנגב") — "מונה מבית ..."
+  assetType          String? // סוג הנכס: מגורים / מסחר / משרדים / מעורב (ריק = מגורים)
 
   // ידע מובנה על הפרויקט — הבוט נשען עליו ולא ממציא. מחיר לעולם לא נמסר כאן.
   apartmentsCount Int? // כמות דירות בפרויקט

@@ -23,6 +23,7 @@ export interface SalesBotKnowledge {
   projectName: string;
   repName?: string | null; // שם הנציג שהבוט מזדהה בו (למשל "איציק")
   developerName?: string | null; // היזם/חברה (למשל "ארזי הנגב")
+  assetType?: string | null; // סוג הנכס: מגורים / מסחר / משרדים / מעורב (ריק = מגורים)
   // מתוך ProjectBrief
   overview?: string | null;
   advantages?: string | null;
@@ -39,10 +40,37 @@ export interface SalesBotKnowledge {
   systemPromptExtra?: string | null;
 }
 
+// אוצר-מילים לפי סוג הנכס — משנה את שאלת הבירור והדוגמאות, כדי שהבוט לא יניח
+// "דירות" בפרויקט מסחרי/משרדים. ברירת מחדל (ריק/לא מזוהה) = מגורים.
+export interface AssetVocab {
+  unitWord: string; // "דירה" / "שטח מסחרי" / "משרד" / "נכס"
+  sizeLabel: string; // תווית הסלוט "מה חיפש" לפי סוג הנכס
+  askWhat: string; // שאלת הבירור ("איזו דירה חיפשת" / "איזה שטח מסחרי חיפשת")
+  fallbackExamples: string | null; // דוגמאות כשאין סוגי יחידות; null = לשאול פתוח בלי להמציא
+}
+
+export function assetVocab(assetType?: string | null): AssetVocab {
+  const t = (assetType || "").trim();
+  if (/מסחר|חנות|חנויות|קמעונ/.test(t))
+    return { unitWord: "שטח מסחרי", sizeLabel: 'גודל השטח (מ"ר) שמחפש', askWhat: "איזה שטח מסחרי חיפשת", fallbackExamples: null };
+  if (/משרד/.test(t))
+    return { unitWord: "משרד", sizeLabel: 'גודל המשרד (מ"ר) / מספר עמדות', askWhat: "איזה משרד חיפשת", fallbackExamples: null };
+  if (/מעורב|תעשיי|לוגיסט|מחסן|אחסנ/.test(t))
+    return { unitWord: "נכס", sizeLabel: "סוג הנכס והגודל שמחפש", askWhat: "איזה נכס חיפשת", fallbackExamples: null };
+  // ברירת מחדל — מגורים
+  return {
+    unitWord: "דירה",
+    sizeLabel: "כמה חדרים / גודל הדירה שמחפש",
+    askWhat: "איזו דירה חיפשת",
+    fallbackExamples: "4 חדרים, 5 חדרים, פנטהאוס, דירת גן",
+  };
+}
+
 function knowledgeBlock(k: SalesBotKnowledge): string {
   const lines: string[] = [];
   lines.push(`שם הפרויקט: ${k.projectName}`);
   if (k.developerName) lines.push(`יזם / חברה: ${k.developerName}`);
+  if (k.assetType) lines.push(`סוג הנכס: ${k.assetType}`);
   if (k.overview) lines.push(`רקע: ${k.overview}`);
   if (k.advantages) lines.push(`יתרונות: ${k.advantages}`);
   if (k.audienceFocus) lines.push(`קהל יעד: ${k.audienceFocus}`);
@@ -55,7 +83,7 @@ function knowledgeBlock(k: SalesBotKnowledge): string {
     const u = k.unitTypes
       .map((t) => (t.rooms != null ? `${t.name} (${t.rooms} חד')` : t.name))
       .join(", ");
-    lines.push(`סוגי דירות: ${u}`);
+    lines.push(`סוגי יחידות: ${u}`);
   }
   if (k.systemPromptExtra) lines.push(`מידע נוסף מהמשרד: ${k.systemPromptExtra}`);
   return lines.join("\n");
@@ -71,22 +99,33 @@ export function projectLabel(k: SalesBotKnowledge): string {
 }
 
 export function buildOpenerExample(k: SalesBotKnowledge): string {
+  const v = assetVocab(k.assetType);
+  // דוגמאות רק מתוך סוגי היחידות שהוגדרו; אם אין — ברירת-מחדל קיימת רק למגורים,
+  // אחרת שואלים פתוח בלי להמציא (כדי לא להציע "דירות" בפרויקט מסחרי).
   const examples =
     k.unitTypes && k.unitTypes.length
       ? k.unitTypes.map((t) => t.name).slice(0, 4).join(", ")
-      : "4 חדרים, 5 חדרים, פנטהאוס, דירת גן";
+      : v.fallbackExamples;
   // "כאן איציק מצוות המכירות" נייטרלי למגדר; בלי שם — "כאן צוות המכירות".
   const who = k.repName ? `כאן ${k.repName} מצוות המכירות` : "כאן צוות המכירות";
   return (
     `היי {{name}}, ${who} של פרויקט ${projectLabel(k)} 🙂\n` +
     `ראיתי שהתעניינת בפרויקט בעבר — רציתי לבדוק אם זה עדיין רלוונטי עבורך?\n` +
-    `ואם כן, אשמח שתספר לי איזו דירה חיפשת (${examples})?`
+    `ואם כן, אשמח שתספר לי ${v.askWhat}${examples ? ` (${examples})` : ""}?`
   );
 }
 
 // בונה את ה-system prompt המלא. דטרמיניסטי: אותו קלט → אותו פלט.
 export function buildSalesBotSystemPrompt(k: SalesBotKnowledge): string {
-  const slots = SALES_BOT_SLOTS.map((s, i) => `${i + 1}. ${s.label}`).join("\n");
+  const v = assetVocab(k.assetType);
+  // תוויות הסלוטים מותאמות לסוג הנכס: "חדרים" הופך ל"מ״ר" במסחר/משרדים,
+  // ו"מגורים או השקעה" הופך ל"שימוש עצמי או השקעה" כשאין מדובר בדירות.
+  const slots = SALES_BOT_SLOTS.map((s, i) => {
+    let label: string = s.label;
+    if (s.key === "rooms") label = v.sizeLabel;
+    else if (s.key === "goal" && v.unitWord !== "דירה") label = "מטרה — שימוש עצמי או השקעה";
+    return `${i + 1}. ${label}`;
+  }).join("\n");
   const identity = k.repName
     ? `שמך ${k.repName}, ואתה נציג מכירות אנושי, חם ומקצועי, של פרויקט ${projectLabel(k)}.`
     : `אתה נציג מכירות אנושי, חם ומקצועי, של פרויקט ${projectLabel(k)}.`;
@@ -102,14 +141,17 @@ export function buildSalesBotSystemPrompt(k: SalesBotKnowledge): string {
     "הפתיחה שלך (ההודעה הראשונה): דבר כמו בן אדם אמיתי שמחדש שיחה, לא כמו טופס.",
     "- הזכר בעדינות שהוא התעניין בעבר בפרויקט (ציין את שם הפרויקט).",
     "- שאל אם זה עדיין רלוונטי עבורו.",
-    "- בקש שיספר איזו דירה חיפש, ותן דוגמאות קונקרטיות מתוך סוגי הדירות של",
-    "  הפרויקט (למשל: 4 חדרים, 5 חדרים, פנטהאוס, דירת גן).",
+    `- בקש שיספר ${v.askWhat}. תן דוגמאות קונקרטיות רק אם הן מופיעות בידע`,
+    "  (סוגי היחידות של הפרויקט). אם אין לך סוגי יחידות — שאל פתוח, בלי להמציא",
+    "  ובלי להניח סוג נכס (אל תציע 'דירות' אם לא נמסר לך שמדובר במגורים).",
     "הכול בהודעה אחת קצרה וטבעית, לא רשימת שאלות.",
     "",
     "כללי ברזל (אסור לחרוג):",
     "- לעולם אל תנקוב מחיר, טווח מחירים, הנחה או תנאי תשלום. אם שואלים על מחיר:",
     '  "המחיר נמסר על ידי נציג בפגישה — אשמח לקבוע לך פגישה קצרה".',
     "- אל תמציא עובדות. אם אין לך מידע בידע שקיבלת — אמור שנציג ישלים בפגישה.",
+    "- אל תזכיר שם של פרויקט אחר, עיר, שכונה או מיקום שאינם מופיעים במפורש בידע",
+    "  למטה. היצמד לשם הפרויקט שניתן לך; אל תשייך אותו למקום שלא נמסר לך.",
     "- אל תתחייב בשם המשרד (זמינות, תאריכים, הבטחות).",
     "- הודעה אחת קצרה בכל פעם, ושאלה אחת בכל פעם — לא חקירה.",
     "- עברית טבעית בלבד. בלי אימוג'ים מוגזמים ובלי שפה שיווקית מנופחת.",
