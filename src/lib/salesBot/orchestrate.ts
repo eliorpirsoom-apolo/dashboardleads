@@ -70,6 +70,7 @@ function buildKnowledge(project: {
   salesBot: {
     repName: string | null;
     developerName: string | null;
+    assetType: string | null;
     apartmentsCount: number | null;
     balconySqm: number | null;
     occupancy: string | null;
@@ -84,6 +85,7 @@ function buildKnowledge(project: {
     projectName: project.name,
     repName: b?.repName ?? null,
     developerName: b?.developerName ?? null,
+    assetType: b?.assetType ?? null,
     overview: project.brief?.overview ?? null,
     advantages: project.brief?.advantages ?? null,
     audienceFocus: project.brief?.audienceFocus ?? null,
@@ -119,6 +121,7 @@ export async function maybeHandleSalesBot(inbound: NormalizedInbound): Promise<H
             senderPhone: true,
             repName: true,
             developerName: true,
+            assetType: true,
             apartmentsCount: true,
             balconySqm: true,
             occupancy: true,

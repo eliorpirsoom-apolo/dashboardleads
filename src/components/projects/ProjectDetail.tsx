@@ -1057,6 +1057,7 @@ interface SalesBotCfg {
   systemPromptExtra: string;
   repName: string;
   developerName: string;
+  assetType: string;
   apartmentsCount: number | null;
   balconySqm: number | null;
   occupancy: string;
@@ -1117,6 +1118,7 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
           systemPromptExtra: cfg.systemPromptExtra,
           repName: cfg.repName,
           developerName: cfg.developerName,
+          assetType: cfg.assetType,
           apartmentsCount: cfg.apartmentsCount,
           balconySqm: cfg.balconySqm,
           occupancy: cfg.occupancy,
@@ -1203,9 +1205,24 @@ function ProjectSalesBotCard({ projectId }: { projectId: string }) {
               <Field label="יזם / חברה">
                 <Input value={cfg.developerName} onChange={(e) => upd({ developerName: e.target.value })} placeholder="ארזי הנגב" />
               </Field>
+              <Field label="סוג נכס">
+                <select
+                  dir="rtl"
+                  value={cfg.assetType}
+                  onChange={(e) => upd({ assetType: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+                >
+                  <option value="">מגורים (ברירת מחדל)</option>
+                  <option value="מגורים">מגורים</option>
+                  <option value="מסחר">מסחר</option>
+                  <option value="משרדים">משרדים</option>
+                  <option value="מעורב">מעורב</option>
+                </select>
+              </Field>
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
               הבוט יזדהה למשל: ״כאן איציק מצוות המכירות של פרויקט מונה מבית ארזי הנגב״.
+              ״סוג נכס״ מתאים את שאלות הבוט (מסחר → מ״ר ולא חדרים).
             </p>
           </div>
 
