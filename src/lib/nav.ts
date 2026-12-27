@@ -19,6 +19,7 @@ export interface NavItem {
 export const ADMIN_NAV: NavItem[] = [
   { href: "/admin", label: "סקירה כללית", icon: "home" },
   { href: "/admin/clients", label: "לקוחות", icon: "users", adminModule: "clients" },
+  { href: "/admin/leads", label: "כל הלידים", icon: "leads", adminModule: "clients" },
   { href: "/admin/tasks", label: "משימות", icon: "tasks", adminModule: "tasks" },
   { href: "/admin/calendar", label: "לוח שנה", icon: "calendar", adminModule: "calendar" },
   { href: "/admin/documents", label: "מסמכים", icon: "folder", adminModule: "documents" },
