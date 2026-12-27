@@ -10,6 +10,7 @@ import MaterialTemplatesManager from "@/components/settings/MaterialTemplatesMan
 import DefaultStatusesEditor from "@/components/settings/DefaultStatusesEditor";
 import TaskAgentCard from "@/components/settings/TaskAgentCard";
 import WhatsappInstancesCard from "@/components/settings/WhatsappInstancesCard";
+import WhatsappInboundLogCard from "@/components/settings/WhatsappInboundLogCard";
 import { useCollapse, CollapseBtn } from "@/components/settings/Collapse";
 
 interface AdminUser {
@@ -217,6 +218,7 @@ export default function AdminSettingsView({ isManager = false }: { isManager?: b
             <LeadChatCard />
             <WhatsappBroadcastCard />
             <TaskAgentCard />
+            {isManager ? <WhatsappInboundLogCard /> : null}
             <SmsCard />
           </div>
         )}

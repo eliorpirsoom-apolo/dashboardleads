@@ -245,7 +245,46 @@ export async function resolveLeadByPhone(phone: string): Promise<{
 }
 
 // עיבוד הודעת וואטסאפ נכנסת (מ-Green API): חילוץ, זיהוי לקוח, דדופ ושמירה.
+// עטיפת אבחון: רושמת כל הודעה נכנסת (incomingMessageReceived) ללוג הקליטה עם
+// המסלול שאליו הלכה (reason), כדי לראות בדף האדמין בדיוק מה קרה לכל הודעה — בלי
+// תלות ב-Vercel Logs. כישלון ברישום לעולם לא מפיל את העיבוד עצמו.
 export async function ingestInboundWhatsapp(
+  payload: any,
+  opts?: { receivingInstanceId?: string | null }
+): Promise<{ stored: boolean; reason?: string }> {
+  const res = await ingestInboundWhatsappCore(payload, opts);
+  if (payload?.typeWebhook === "incomingMessageReceived") {
+    try {
+      const chatId: string | null = payload?.senderData?.chatId || null;
+      const md = payload?.messageData || {};
+      const preview =
+        md?.textMessageData?.textMessage ||
+        md?.extendedTextMessageData?.text ||
+        md?.fileMessageData?.caption ||
+        md?.fileMessageData?.fileName ||
+        null;
+      await prisma.whatsappInboundLog.create({
+        data: {
+          chatId,
+          phone: chatId ? chatId.replace(/@[cg]\.us$/, "") : null,
+          senderName: payload?.senderData?.senderName || null,
+          typeMessage: md?.typeMessage || null,
+          bodyPreview: preview ? String(preview).slice(0, 200) : null,
+          instanceId:
+            opts?.receivingInstanceId ||
+            (payload?.instanceData?.idInstance ? String(payload.instanceData.idInstance) : null),
+          reason: res.reason || null,
+          stored: res.stored,
+        },
+      });
+    } catch (e) {
+      console.error("[wa-inbound-log]", e);
+    }
+  }
+  return res;
+}
+
+async function ingestInboundWhatsappCore(
   payload: any,
   opts?: { receivingInstanceId?: string | null }
 ): Promise<{ stored: boolean; reason?: string }> {
