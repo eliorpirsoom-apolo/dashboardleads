@@ -1890,6 +1890,25 @@ model WhatsappMessage {
   @@index([leadId, createdAt])
 }
 
+// לוג אבחון קליטת וואטסאפ: רשומה לכל הודעה נכנסת (incomingMessageReceived),
+// עם המסלול שאליו נותבה (reason: lead-chat / task-agent / signed-quote / ...),
+// לצפייה בדף האדמין — בלי תלות ב-Vercel Logs. אין קשרים; נשמר רזה ומתנקה בזמן.
+model WhatsappInboundLog {
+  id          String   @id @default(cuid())
+  chatId      String? // chatId מלא מ-Green API (<phone>@c.us / @g.us)
+  phone       String? // מספר השולח (בלי הסיומת)
+  senderName  String? // שם השולח כפי שדווח ב-Green API
+  typeMessage String? // textMessage / extendedTextMessage / imageMessage / ...
+  bodyPreview String? // 200 תווים ראשונים של תוכן ההודעה
+  instanceId  String? // מזהה המופע שקיבל את ההודעה
+  reason      String? // מסלול העיבוד שהוחזר מ-ingest
+  stored      Boolean  @default(false) // האם ההודעה אוחסנה/טופלה
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([phone, createdAt])
+}
+
 // שרשור התכתבות משרד↔לקוח על משימת עיצוב (צ'אט בפורטל).
 model DesignMessage {
   id           String     @id @default(cuid())
