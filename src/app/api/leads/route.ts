@@ -14,7 +14,12 @@ export const dynamic = "force-dynamic";
 export const GET = handle(async (req) => {
   const user = await requireUser();
   const p = new URL(req.url).searchParams;
-  const clientId = scopeClientId(user, p.get("clientId"));
+  // מנהל ללא clientId (או "all") → תצוגת-על חוצה-לקוחות. משתמש-לקוח → תמיד הלקוח שלו.
+  const requestedClient = p.get("clientId");
+  const clientId =
+    user.role === "ADMIN" && (!requestedClient || requestedClient === "all")
+      ? null
+      : scopeClientId(user, requestedClient);
 
   const page = Math.max(1, Number(p.get("page") || 1));
   const pageSize = Math.min(200, Math.max(10, Number(p.get("pageSize") || 20)));
@@ -31,6 +36,7 @@ export const GET = handle(async (req) => {
       take: pageSize,
       include: {
         status: { select: { id: true, name: true, color: true, systemKind: true } },
+        client: { select: { id: true, name: true } },
         campaign: { select: { id: true, name: true } },
         project: { select: { id: true, name: true } },
         unitType: { select: { id: true, name: true } },

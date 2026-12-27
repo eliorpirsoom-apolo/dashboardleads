@@ -4,16 +4,19 @@ import { Prisma } from "@prisma/client";
  *  allowedProjects (from projectScope) hard-limits agents to their projects,
  *  regardless of the requested filters. */
 export function buildLeadWhere(
-  clientId: string,
+  clientId: string | null,
   p: URLSearchParams,
   currentUserId?: string,
   allowedProjects?: string[] | null
 ): Prisma.LeadWhereInput {
   const where: Prisma.LeadWhereInput = {
-    clientId,
     archived: p.get("archived") === "true",
   };
+  // clientId null = תצוגת-על חוצה-לקוחות (מנהל בלבד; נאכף ב-route).
+  if (clientId) where.clientId = clientId;
   if (p.get("statusId")) where.statusId = p.get("statusId")!;
+  // סינון חוצה-לקוחות לפי קטגוריית סטטוס (לתצוגת-העל של המשרד).
+  if (p.get("systemKind")) where.status = { systemKind: p.get("systemKind")! };
   const assignee = p.get("assigneeId");
   if (assignee === "me" && currentUserId) where.assigneeId = currentUserId;
   else if (assignee === "none") where.assigneeId = null;
