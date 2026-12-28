@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/fetcher";
 import { formatDateTime } from "@/lib/format";
 import { Button, Card, Chip, Field, Input } from "@/components/ui";
@@ -224,19 +224,42 @@ export default function AdminSettingsView({ isManager = false }: { isManager?: b
         )}
       </section>
 
-      <LeadSlaCard />
+      {/* מכירות — אוטומציות הלידים והפגישות (העדיפות של הסוכן) */}
+      <SettingsSection
+        id="sec-sales"
+        icon="leads"
+        accent="indigo"
+        title="מכירות: לידים ופגישות"
+        subtitle="אוטומציות שעוזרות לסוכן למכור ולהיות בבקרה — מהירות תגובה ללידים, פלואו הפגישה עם הליד, ופולו-אפ אחרי פגישה."
+      >
+        <LeadSlaCard />
+        <MeetingLeadFlowCard />
+        <MeetingFollowupCard />
+      </SettingsSection>
 
-      <MeetingFollowupCard />
+      {/* תזכורות, תקצירים וחשבונאות */}
+      <SettingsSection
+        id="sec-automations"
+        icon="clock"
+        accent="amber"
+        title="תזכורות, תקצירים וחשבונאות"
+        subtitle="תקציר בוקר לצוות, תבניות תזכורות לחומרים, וסנכרון SUMIT."
+      >
+        <MorningDigestCard />
+        <MaterialTemplatesManager />
+        <SumitCard />
+      </SettingsSection>
 
-      <MorningDigestCard />
-
-      <SumitCard />
-
-      <MaterialTemplatesManager />
-
-      {isManager ? <DefaultStatusesEditor /> : null}
-
-      <AuditLogCard />
+      {/* כללי ומתקדם */}
+      <SettingsSection
+        id="sec-advanced"
+        icon="settings"
+        title="כללי ומתקדם"
+        subtitle="סטטוסים ברירת מחדל ויומן פעילות המערכת."
+      >
+        {isManager ? <DefaultStatusesEditor /> : null}
+        <AuditLogCard />
+      </SettingsSection>
 
       {showCreate ? (
         <CreateAdminModal
@@ -940,6 +963,132 @@ function LeadSlaCard() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      </>
+      )}
+    </Card>
+  );
+}
+
+// מקטע הגדרות ממוסגר ומתקפל — מקבץ כרטיסים קשורים (כמו מקטע הוואטסאפ).
+function SettingsSection({
+  id, icon, title, subtitle, accent = "slate", children,
+}: {
+  id: string;
+  icon: string;
+  title: string;
+  subtitle: string;
+  accent?: "slate" | "indigo" | "amber";
+  children: ReactNode;
+}) {
+  const [collapsed, toggle] = useCollapse(id);
+  const frame =
+    accent === "indigo" ? "border-indigo-300/60 bg-indigo-50/30"
+    : accent === "amber" ? "border-amber-300/60 bg-amber-50/30"
+    : "border-slate-300/60 bg-slate-50/40";
+  const iconColor =
+    accent === "indigo" ? "text-indigo-500"
+    : accent === "amber" ? "text-amber-500"
+    : "text-slate-500";
+  return (
+    <section className={`rounded-2xl border-2 ${frame} p-4`}>
+      <div className={`flex items-start gap-2.5 ${collapsed ? "" : "mb-3"}`}>
+        <Icon name={icon} className={`mt-0.5 h-6 w-6 ${iconColor}`} />
+        <div className="flex-1">
+          <h2 className="text-lg font-bold text-slate-800">{title}</h2>
+          {collapsed ? null : <p className="text-xs text-slate-500">{subtitle}</p>}
+        </div>
+        <CollapseBtn collapsed={collapsed} onClick={toggle} />
+      </div>
+      {collapsed ? null : <div className="flex flex-col gap-3">{children}</div>}
+    </section>
+  );
+}
+
+interface MeetingLeadFlowCfg {
+  meetingLeadFlowEnabled: boolean;
+  meetingLeadDayBeforeHour: number;
+  meetingLeadDayOfHour: number;
+}
+function MeetingLeadFlowCard() {
+  const [collapsed, toggleCollapse] = useCollapse("meeting-lead-flow");
+  const [cfg, setCfg] = useState<MeetingLeadFlowCfg | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<{ config: MeetingLeadFlowCfg }>("/api/admin-ops/meeting-lead-flow");
+      setCfg(d.config);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save() {
+    if (!cfg) return;
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      await api("/api/admin-ops/meeting-lead-flow", { method: "PATCH", json: cfg });
+      setMsg("נשמר ✓");
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  return (
+    <Card>
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${collapsed ? "" : "mb-2"}`}>
+        <div>
+          <h3 className="text-base font-bold text-slate-800">📅 פלואו פגישה עם ליד</h3>
+          {collapsed ? null : (
+            <p className="mt-0.5 text-xs text-slate-500">
+              כשנקבעת פגישה עם ליד — הליד מקבל מיד אישור וואטסאפ עם כל הפרטים (מהמופע של הלקוח),
+              ובנוסף תזכורת אוטומטית יום לפני וביום הפגישה. הפגישה נכנסת גם ליומן הסוכן.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Chip color={cfg?.meetingLeadFlowEnabled ? "#34d399" : "#94a3b8"}>{cfg?.meetingLeadFlowEnabled ? "פעיל" : "כבוי"}</Chip>
+          <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+        </div>
+      </div>
+
+      {collapsed ? null : (
+      <>
+      {err ? <p className="mb-2 text-sm text-red-600">{err}</p> : null}
+      {msg ? <p className="mb-2 text-sm text-emerald-600">{msg}</p> : null}
+
+      {!cfg ? (
+        <p className="py-3 text-center text-sm text-slate-500">טוען…</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={cfg.meetingLeadFlowEnabled}
+              onChange={(e) => setCfg({ ...cfg, meetingLeadFlowEnabled: e.target.checked })}
+              className="h-4 w-4"
+            />
+            הפעלת אישור + תזכורות לליד בקביעת פגישה
+          </label>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="שעת תזכורת יום לפני">
+              <Input dir="ltr" type="number" min={0} max={23} value={cfg.meetingLeadDayBeforeHour}
+                onChange={(e) => setCfg({ ...cfg, meetingLeadDayBeforeHour: Math.min(23, Math.max(0, Number(e.target.value) || 0)) })} />
+            </Field>
+            <Field label="שעת תזכורת ביום הפגישה">
+              <Input dir="ltr" type="number" min={0} max={23} value={cfg.meetingLeadDayOfHour}
+                onChange={(e) => setCfg({ ...cfg, meetingLeadDayOfHour: Math.min(23, Math.max(0, Number(e.target.value) || 0)) })} />
+            </Field>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            התזכורות נשלחות בשעון ישראל; אם שעת התזכורת כבר חלפה (למשל פגישה נקבעה להיום/מחר) — היא פשוט מדולגת.
+          </p>
+          <div className="flex justify-end">
+            <Button size="sm" disabled={busy} onClick={save}>{busy ? "שומר…" : "שמירה"}</Button>
           </div>
         </div>
       )}

@@ -8,6 +8,7 @@ import { createTaskEvent } from "@/lib/gcal";
 import { getTaskAgentConfig } from "@/lib/taskAgent";
 import { sendWhatsappToChat } from "@/lib/whatsapp";
 import { formatDateTime } from "@/lib/format";
+import { scheduleMeetingLeadFlow } from "@/lib/meetingLeadFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -232,6 +233,12 @@ export const POST = handle(async (req) => {
   // דו-כיווני: משימות צד-משרד נכתבות ליומן Google של המטפל/היוצר (אם מחובר).
   if (ownerSide === "agency") {
     await createTaskEvent({ ...task, createdById: user.id });
+  }
+
+  // 📅 פלואו פגישה עם ליד — אישור מיידי לליד + תזכורות יום-לפני/יום-הפגישה.
+  // best-effort: לא מפיל את יצירת הפגישה אם השליחה/התזמון נכשל.
+  if (task.type === "meeting" && task.leadId) {
+    await scheduleMeetingLeadFlow(task.id).catch(() => {});
   }
 
   return NextResponse.json({ task }, { status: 201 });

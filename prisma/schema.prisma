@@ -709,6 +709,12 @@ model AiAgentConfig {
   // ☕ תקציר בוקר יומי במייל לצוות (08:00) — כובה לבקשת המשרד 2026-08-07.
   morningDigestEnabled Boolean @default(false)
 
+  // פלואו פגישה עם ליד: בקביעת פגישה (עם ליד) — אישור וואטסאפ מיידי לליד +
+  // תזכורות אוטומטיות יום-לפני וביום-הפגישה (מהמופע של הלקוח). כבוי כברירת מחדל.
+  meetingLeadFlowEnabled  Boolean @default(false)
+  meetingLeadDayBeforeHour Int    @default(18) // שעת תזכורת יום לפני (שעון ישראל)
+  meetingLeadDayOfHour     Int    @default(9)  // שעת תזכורת ביום הפגישה (שעון ישראל)
+
   // פולו-אפ אחרי פגישה: נדנוד לסוכן המשויך זמן מה אחרי שפגישה (עם ליד) הסתיימה,
   // כדי לעדכן תוצאה/סיכום/צעד הבא. נשלח פעם אחת לכל פגישה (ראו Task.meetingFollowupAt).
   meetingFollowupEnabled  Boolean @default(false)
