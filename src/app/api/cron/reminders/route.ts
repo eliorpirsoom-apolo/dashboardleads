@@ -10,6 +10,7 @@ import { sendDueDesignApprovalReminders, markOverdueDesignTasks } from "@/lib/st
 import { sweepStudioCalendar } from "@/lib/studioGcal";
 import { runWhatsappBroadcast } from "@/lib/whatsappBroadcast";
 import { runLeadSlaChecks } from "@/lib/leadSla";
+import { runMeetingFollowups } from "@/lib/meetingFollowups";
 import { runShootReminders } from "@/lib/shootsReminders";
 import { processBillingAlerts } from "@/lib/billingAlerts";
 import { touchCronHeartbeat, watchdogHealthCron } from "@/lib/health";
@@ -236,6 +237,14 @@ export async function GET(req: Request) {
     leadSla = await runLeadSlaChecks();
   } catch (err) {
     console.error("[lead-sla]", err);
+  }
+
+  // 📋 פולו-אפ אחרי פגישה: נדנוד לסוכן לעדכן תוצאה אחרי שפגישה הסתיימה.
+  let meetingFollowups: unknown = null;
+  try {
+    meetingFollowups = await runMeetingFollowups();
+  } catch (err) {
+    console.error("[meeting-followups]", err);
   }
 
   // 🎬 תזכורות ימי צילום — וואטסאפ לצוות ב-24 השעות שלפני הצילום.
