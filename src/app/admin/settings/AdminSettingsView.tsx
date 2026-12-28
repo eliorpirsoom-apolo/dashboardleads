@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/fetcher";
 import { formatDateTime } from "@/lib/format";
 import { Button, Card, Chip, Field, Input } from "@/components/ui";
@@ -224,21 +224,42 @@ export default function AdminSettingsView({ isManager = false }: { isManager?: b
         )}
       </section>
 
-      <LeadSlaCard />
+      {/* מכירות — אוטומציות הלידים והפגישות (העדיפות של הסוכן) */}
+      <SettingsSection
+        id="sec-sales"
+        icon="leads"
+        accent="indigo"
+        title="מכירות: לידים ופגישות"
+        subtitle="אוטומציות שעוזרות לסוכן למכור ולהיות בבקרה — מהירות תגובה ללידים, פלואו הפגישה עם הליד, ופולו-אפ אחרי פגישה."
+      >
+        <LeadSlaCard />
+        <MeetingLeadFlowCard />
+        <MeetingFollowupCard />
+      </SettingsSection>
 
-      <MeetingLeadFlowCard />
+      {/* תזכורות, תקצירים וחשבונאות */}
+      <SettingsSection
+        id="sec-automations"
+        icon="clock"
+        accent="amber"
+        title="תזכורות, תקצירים וחשבונאות"
+        subtitle="תקציר בוקר לצוות, תבניות תזכורות לחומרים, וסנכרון SUMIT."
+      >
+        <MorningDigestCard />
+        <MaterialTemplatesManager />
+        <SumitCard />
+      </SettingsSection>
 
-      <MeetingFollowupCard />
-
-      <MorningDigestCard />
-
-      <SumitCard />
-
-      <MaterialTemplatesManager />
-
-      {isManager ? <DefaultStatusesEditor /> : null}
-
-      <AuditLogCard />
+      {/* כללי ומתקדם */}
+      <SettingsSection
+        id="sec-advanced"
+        icon="settings"
+        title="כללי ומתקדם"
+        subtitle="סטטוסים ברירת מחדל ויומן פעילות המערכת."
+      >
+        {isManager ? <DefaultStatusesEditor /> : null}
+        <AuditLogCard />
+      </SettingsSection>
 
       {showCreate ? (
         <CreateAdminModal
@@ -948,6 +969,41 @@ function LeadSlaCard() {
       </>
       )}
     </Card>
+  );
+}
+
+// מקטע הגדרות ממוסגר ומתקפל — מקבץ כרטיסים קשורים (כמו מקטע הוואטסאפ).
+function SettingsSection({
+  id, icon, title, subtitle, accent = "slate", children,
+}: {
+  id: string;
+  icon: string;
+  title: string;
+  subtitle: string;
+  accent?: "slate" | "indigo" | "amber";
+  children: ReactNode;
+}) {
+  const [collapsed, toggle] = useCollapse(id);
+  const frame =
+    accent === "indigo" ? "border-indigo-300/60 bg-indigo-50/30"
+    : accent === "amber" ? "border-amber-300/60 bg-amber-50/30"
+    : "border-slate-300/60 bg-slate-50/40";
+  const iconColor =
+    accent === "indigo" ? "text-indigo-500"
+    : accent === "amber" ? "text-amber-500"
+    : "text-slate-500";
+  return (
+    <section className={`rounded-2xl border-2 ${frame} p-4`}>
+      <div className={`flex items-start gap-2.5 ${collapsed ? "" : "mb-3"}`}>
+        <Icon name={icon} className={`mt-0.5 h-6 w-6 ${iconColor}`} />
+        <div className="flex-1">
+          <h2 className="text-lg font-bold text-slate-800">{title}</h2>
+          {collapsed ? null : <p className="text-xs text-slate-500">{subtitle}</p>}
+        </div>
+        <CollapseBtn collapsed={collapsed} onClick={toggle} />
+      </div>
+      {collapsed ? null : <div className="flex flex-col gap-3">{children}</div>}
+    </section>
   );
 }
 
