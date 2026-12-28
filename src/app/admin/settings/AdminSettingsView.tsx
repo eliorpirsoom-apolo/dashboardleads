@@ -226,6 +226,8 @@ export default function AdminSettingsView({ isManager = false }: { isManager?: b
 
       <LeadSlaCard />
 
+      <MeetingFollowupCard />
+
       <MorningDigestCard />
 
       <SumitCard />
@@ -938,6 +940,89 @@ function LeadSlaCard() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      </>
+      )}
+    </Card>
+  );
+}
+
+interface MeetingFollowupCfg {
+  meetingFollowupEnabled: boolean;
+  meetingFollowupDelayMin: number;
+}
+function MeetingFollowupCard() {
+  const [collapsed, toggleCollapse] = useCollapse("meeting-followup");
+  const [cfg, setCfg] = useState<MeetingFollowupCfg | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<{ config: MeetingFollowupCfg }>("/api/admin-ops/meeting-followup");
+      setCfg(d.config);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save() {
+    if (!cfg) return;
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      await api("/api/admin-ops/meeting-followup", { method: "PATCH", json: cfg });
+      setMsg("נשמר ✓");
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  return (
+    <Card>
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${collapsed ? "" : "mb-2"}`}>
+        <div>
+          <h3 className="text-base font-bold text-slate-800">📋 פולו-אפ אחרי פגישה</h3>
+          {collapsed ? null : (
+            <p className="mt-0.5 text-xs text-slate-500">
+              אחרי שפגישה (עם ליד) מסתיימת — נדנוד וואטסאפ + התראה לסוכן המשויך לעדכן תוצאה: סיכום, צעד הבא או סטטוס.
+              נשלח פעם אחת לכל פגישה, רק בשעות הפעילות.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Chip color={cfg?.meetingFollowupEnabled ? "#34d399" : "#94a3b8"}>{cfg?.meetingFollowupEnabled ? "פעיל" : "כבוי"}</Chip>
+          <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+        </div>
+      </div>
+
+      {collapsed ? null : (
+      <>
+      {err ? <p className="mb-2 text-sm text-red-600">{err}</p> : null}
+      {msg ? <p className="mb-2 text-sm text-emerald-600">{msg}</p> : null}
+
+      {!cfg ? (
+        <p className="py-3 text-center text-sm text-slate-500">טוען…</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={cfg.meetingFollowupEnabled}
+              onChange={(e) => setCfg({ ...cfg, meetingFollowupEnabled: e.target.checked })}
+              className="h-4 w-4"
+            />
+            הפעלת נדנוד פולו-אפ אחרי פגישות
+          </label>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="השהיה אחרי הפגישה (דק׳)">
+              <Input dir="ltr" type="number" min={0} value={cfg.meetingFollowupDelayMin}
+                onChange={(e) => setCfg({ ...cfg, meetingFollowupDelayMin: Number(e.target.value) || 0 })} />
+            </Field>
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" disabled={busy} onClick={save}>{busy ? "שומר…" : "שמירה"}</Button>
           </div>
         </div>
       )}

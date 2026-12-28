@@ -615,6 +615,7 @@ model Task {
   priority    String    @default("normal") // "low" | "normal" | "urgent"
   orderIndex  Int       @default(0) // סדר ידני בבורד האישי (קטן = למעלה)
   completedAt DateTime?
+  meetingFollowupAt DateTime? // פגישות: מתי נשלח נדנוד הפולו-אפ (null = טרם נשלח)
   // סנכרון ליומן Google: האירוע שנוצר + המשתמש שביומנו הוא יושב.
   googleEventId String?
   googleEventOwnerId String?
@@ -707,6 +708,11 @@ model AiAgentConfig {
 
   // ☕ תקציר בוקר יומי במייל לצוות (08:00) — כובה לבקשת המשרד 2026-08-07.
   morningDigestEnabled Boolean @default(false)
+
+  // פולו-אפ אחרי פגישה: נדנוד לסוכן המשויך זמן מה אחרי שפגישה (עם ליד) הסתיימה,
+  // כדי לעדכן תוצאה/סיכום/צעד הבא. נשלח פעם אחת לכל פגישה (ראו Task.meetingFollowupAt).
+  meetingFollowupEnabled  Boolean @default(false)
+  meetingFollowupDelayMin Int     @default(30) // דקות אחרי מועד הפגישה עד הנדנוד
 
   // Speed-to-Lead (SLA לידים): תזכורת למשווק + הסלמה למנהלים על ליד שלא טופל.
   slaEnabled         Boolean @default(false)
