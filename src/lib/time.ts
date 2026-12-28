@@ -36,6 +36,17 @@ export function ilDayEnd(now = new Date()): Date {
   return new Date(ilDayStart(now).getTime() + 24 * 60 * 60 * 1000);
 }
 
+/**
+ * UTC instant for Israel-local `hour`:00 on the Israeli calendar day of `base`
+ * shifted by `dayDelta` days. e.g. ilDateAtHour(meeting, -1, 18) = 18:00 שעון
+ * ישראל ביום שלפני הפגישה. מטפל ב-DST ובגלישת חודש/שנה דרך Date.UTC.
+ */
+export function ilDateAtHour(base: Date, dayDelta: number, hour: number): Date {
+  const { y, m, day } = ilParts(base);
+  const naive = Date.UTC(y, m - 1, day + dayDelta, hour, 0, 0);
+  return new Date(naive - ilOffsetMs(new Date(naive)));
+}
+
 /** Start of the Israeli calendar month containing `now`. */
 export function ilMonthStart(now = new Date()): Date {
   const { y, m } = ilParts(now);
