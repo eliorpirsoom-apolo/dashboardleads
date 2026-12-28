@@ -235,7 +235,11 @@ export async function onLeadStatusChanged(
 export async function onLeadCreated(leadId: string): Promise<void> {
   const lead = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!lead) return;
-  await fireAutomations(lead.clientId, "lead_created", leadId, null);
+  // כל תופעות-הלוואי best-effort: כשל באוטומציה/התראה לעולם לא יפיל את קליטת
+  // הליד (שכבר נשמר). אחרת אוטומציית "ליד חדש" שנכשלת מחזירה 500 וחוסמת את הטופס.
+  await fireAutomations(lead.clientId, "lead_created", leadId, null).catch((e) =>
+    console.error("[lead-automations]", e)
+  );
   await sendNewLeadAlert(leadId).catch((e) => console.error("[lead-alert]", e));
   await sendLeadToMarketer(leadId).catch((e) => console.error("[lead-marketer-wa]", e));
   // שיגור החוצה למערכות חיצוניות (GHL / CRM אחר) — לא-חוסם.
@@ -325,22 +329,28 @@ async function fireAutomations(
         });
         if (recent) continue;
       }
-      await sendMessage({
-        channel: auto.channel as Channel,
-        to,
-        subject: `עדכון ליד — ${lead.client.name}`,
-        body,
-        kind: "automation",
-        clientId,
-        leadId,
-        // הקשר הפרויקט — כדי שהודעה ללקוח הפונה תצא ממופע הפרויקט (פרויקט → לקוח).
-        projectId: lead.projectId,
-        automationId: auto.id,
-        mediaKey: auto.channel === "whatsapp" ? auto.mediaKey : null,
-        mediaName: auto.channel === "whatsapp" ? auto.mediaName : null,
-        // הודעה ללקוח הפונה עצמו — יוצאת מהמופע הייעודי (פרויקט → לקוח), לא מהסוכנות.
-        viaClientWa: auto.recipientType === "lead",
-      });
+      // שליחה best-effort: כשל בערוץ/מופע (למשל אין מופע וואטסאפ מחובר, או
+      // Green API מחזיר שגיאה) לא יפיל את שאר האוטומציות ולא את קליטת הליד.
+      try {
+        await sendMessage({
+          channel: auto.channel as Channel,
+          to,
+          subject: `עדכון ליד — ${lead.client.name}`,
+          body,
+          kind: "automation",
+          clientId,
+          leadId,
+          // הקשר הפרויקט — כדי שהודעה ללקוח הפונה תצא ממופע הפרויקט (פרויקט → לקוח).
+          projectId: lead.projectId,
+          automationId: auto.id,
+          mediaKey: auto.channel === "whatsapp" ? auto.mediaKey : null,
+          mediaName: auto.channel === "whatsapp" ? auto.mediaName : null,
+          // הודעה ללקוח הפונה עצמו — יוצאת מהמופע הייעודי (פרויקט → לקוח), לא מהסוכנות.
+          viaClientWa: auto.recipientType === "lead",
+        });
+      } catch (e) {
+        console.error("[automation-send]", auto.id, to, e);
+      }
     }
   }
 }
