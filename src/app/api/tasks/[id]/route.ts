@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handle, requireUser, readJson, ApiError } from "@/lib/api";
 import { syncTaskEvent, deleteTaskEvent } from "@/lib/gcal";
-import { notifyLeadMeetingCanceled } from "@/lib/meetingLeadFlow";
+import { notifyLeadMeetingCanceled, moveLeadAfterMeetingCancel } from "@/lib/meetingLeadFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -126,9 +126,10 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   // דו-כיווני: עדכון/מחיקת האירוע המקושר ביומן Google.
   await syncTaskEvent(task.id);
 
-  // הודעת ביטול לליד — best-effort, אחרי שהביטול נשמר.
+  // הודעת ביטול לליד + החזרת סטטוס ל"לחזור בהמשך" — best-effort, אחרי שהביטול נשמר.
   if (isMeetingCancel) {
     await notifyLeadMeetingCanceled(task.id).catch(() => {});
+    if (task.leadId) await moveLeadAfterMeetingCancel(task.leadId).catch(() => {});
   }
 
   return NextResponse.json({ task: updated });
@@ -139,6 +140,7 @@ export const DELETE = handle(async (_req, { params }: { params: { id: string } }
   // מחיקת פגישה המקושרת לליד → הודעת ביטול לליד לפני המחיקה (צריך את פרטי הליד).
   if (task.type === "meeting" && task.leadId && task.status !== "canceled") {
     await notifyLeadMeetingCanceled(task.id).catch(() => {});
+    await moveLeadAfterMeetingCancel(task.leadId).catch(() => {});
   }
   await prisma.task.delete({ where: { id: task.id } });
   await deleteTaskEvent(task);
