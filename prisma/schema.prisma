@@ -714,6 +714,10 @@ model AiAgentConfig {
   meetingLeadFlowEnabled  Boolean @default(false)
   meetingLeadDayBeforeHour Int    @default(18) // שעת תזכורת יום לפני (שעון ישראל)
   meetingLeadDayOfHour     Int    @default(9)  // שעת תזכורת ביום הפגישה (שעון ישראל)
+  // נוסח חופשי להודעות הפגישה לליד; null/ריק = נוסח ברירת המחדל הקבוע בקוד.
+  // placeholders: {{name}} {{datetime}} {{location}} {{assignee}} {{client}} {{project}}
+  meetingConfirmTemplate  String? // אישור "נקבעה פגישה"
+  meetingCancelTemplate   String? // הודעת ביטול פגישה
 
   // פולו-אפ אחרי פגישה: נדנוד לסוכן המשויך זמן מה אחרי שפגישה (עם ליד) הסתיימה,
   // כדי לעדכן תוצאה/סיכום/צעד הבא. נשלח פעם אחת לכל פגישה (ראו Task.meetingFollowupAt).

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/fetcher";
 import { formatDateTime } from "@/lib/format";
-import { Button, Card, Chip, Field, Input } from "@/components/ui";
+import { Button, Card, Chip, Field, Input, Textarea } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import Modal from "@/components/Modal";
 import MaterialTemplatesManager from "@/components/settings/MaterialTemplatesManager";
@@ -1011,6 +1011,8 @@ interface MeetingLeadFlowCfg {
   meetingLeadFlowEnabled: boolean;
   meetingLeadDayBeforeHour: number;
   meetingLeadDayOfHour: number;
+  meetingConfirmTemplate: string;
+  meetingCancelTemplate: string;
 }
 function MeetingLeadFlowCard() {
   const [collapsed, toggleCollapse] = useCollapse("meeting-lead-flow");
@@ -1087,6 +1089,25 @@ function MeetingLeadFlowCard() {
           <p className="text-[11px] text-slate-400">
             התזכורות נשלחות בשעון ישראל; אם שעת התזכורת כבר חלפה (למשל פגישה נקבעה להיום/מחר) — היא פשוט מדולגת.
           </p>
+
+          <Field label="נוסח הודעת אישור פגישה (״נקבעה פגישה״)" hint="ריק = נוסח ברירת המחדל. משתנים: {{name}} {{datetime}} {{location}} {{assignee}} {{client}} {{project}}">
+            <Textarea
+              rows={5}
+              value={cfg.meetingConfirmTemplate}
+              onChange={(e) => setCfg({ ...cfg, meetingConfirmTemplate: e.target.value })}
+              placeholder={"שלום {{name}} 👋\n\nהפגישה שלנו נקבעה ל-📅 {{datetime}}.\n\nנשמח לראותך! אם צריך לשנות מועד — פשוט השב/י להודעה זו.\n\nבברכה,\n{{client}}"}
+            />
+          </Field>
+
+          <Field label="נוסח הודעת ביטול פגישה" hint="ריק = נוסח ברירת המחדל. משתנים: {{name}} {{datetime}} {{location}} {{client}} {{project}}">
+            <Textarea
+              rows={4}
+              value={cfg.meetingCancelTemplate}
+              onChange={(e) => setCfg({ ...cfg, meetingCancelTemplate: e.target.value })}
+              placeholder={"שלום {{name}} 👋\n\nהפגישה שנקבעה בוטלה.\nלקביעת מועד חדש נשמח שתחזור/י אלינו — אפשר להשיב להודעה זו או לחייג למספר זה.\n\nבברכה,\n{{client}}"}
+            />
+          </Field>
+
           <div className="flex justify-end">
             <Button size="sm" disabled={busy} onClick={save}>{busy ? "שומר…" : "שמירה"}</Button>
           </div>
