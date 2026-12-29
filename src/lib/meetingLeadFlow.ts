@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import { getTaskAgentConfig } from "./taskAgent";
-import { sendMessage } from "./messaging";
+import { sendMessage, renderTemplate } from "./messaging";
 import { formatDateTime } from "./format";
 import { ilDateAtHour } from "./time";
 import { onLeadStatusChanged } from "./hooks";
@@ -31,7 +31,14 @@ export async function scheduleMeetingLeadFlow(taskId: string): Promise<MeetingLe
   const task = await prisma.task.findUnique({
     where: { id: taskId },
     include: {
-      lead: { select: { fullName: true, phone: true, projectId: true } },
+      lead: {
+        select: {
+          fullName: true,
+          phone: true,
+          projectId: true,
+          project: { select: { name: true } },
+        },
+      },
       client: { select: { name: true } },
       assignee: { select: { name: true } },
     },
@@ -45,11 +52,20 @@ export async function scheduleMeetingLeadFlow(taskId: string): Promise<MeetingLe
   const withLine = task.assignee?.name ? `\nניפגש עם ${task.assignee.name}.` : "";
 
   // (1) אישור מיידי לליד — מהמופע של הלקוח/פרויקט (viaClientWa).
-  const confirmBody =
-    `שלום${task.lead.fullName ? ` ${task.lead.fullName}` : ""} 👋\n\n` +
-    `הפגישה שלנו נקבעה ל-📅 ${when}.${locLine}${withLine}\n\n` +
-    `נשמח לראותך! אם צריך לשנות מועד — פשוט השב/י להודעה זו.\n\n` +
-    `בברכה,\n${orgName}`;
+  // נוסח חופשי מההגדרות אם הוגדר; אחרת ברירת המחדל הקבועה (זהה להתנהגות הקודמת).
+  const confirmBody = cfg.meetingConfirmTemplate?.trim()
+    ? renderTemplate(cfg.meetingConfirmTemplate, {
+        name: task.lead.fullName ?? "",
+        datetime: when,
+        location: task.location ?? "",
+        assignee: task.assignee?.name ?? "",
+        client: orgName,
+        project: task.lead.project?.name ?? "",
+      })
+    : `שלום${task.lead.fullName ? ` ${task.lead.fullName}` : ""} 👋\n\n` +
+      `הפגישה שלנו נקבעה ל-📅 ${when}.${locLine}${withLine}\n\n` +
+      `נשמח לראותך! אם צריך לשנות מועד — פשוט השב/י להודעה זו.\n\n` +
+      `בברכה,\n${orgName}`;
   const res = await sendMessage({
     channel: "whatsapp",
     to: task.lead.phone,
@@ -127,18 +143,33 @@ export async function notifyLeadMeetingCanceled(taskId: string): Promise<boolean
   const task = await prisma.task.findUnique({
     where: { id: taskId },
     include: {
-      lead: { select: { fullName: true, phone: true, projectId: true } },
+      lead: {
+        select: {
+          fullName: true,
+          phone: true,
+          projectId: true,
+          project: { select: { name: true } },
+        },
+      },
       client: { select: { name: true } },
     },
   });
   if (!task || task.type !== "meeting" || !task.leadId || !task.lead?.phone) return false;
 
+  const cfg = await getTaskAgentConfig();
   const orgName = task.client?.name ?? "אפולו פרסום";
-  const body =
-    `שלום${task.lead.fullName ? ` ${task.lead.fullName}` : ""} 👋\n\n` +
-    `הפגישה שנקבעה בוטלה.\n` +
-    `לקביעת מועד חדש נשמח שתחזור/י אלינו — אפשר להשיב להודעה זו או לחייג למספר זה.\n\n` +
-    `בברכה,\n${orgName}`;
+  const body = cfg.meetingCancelTemplate?.trim()
+    ? renderTemplate(cfg.meetingCancelTemplate, {
+        name: task.lead.fullName ?? "",
+        datetime: formatDateTime(task.dueAt),
+        location: task.location ?? "",
+        client: orgName,
+        project: task.lead.project?.name ?? "",
+      })
+    : `שלום${task.lead.fullName ? ` ${task.lead.fullName}` : ""} 👋\n\n` +
+      `הפגישה שנקבעה בוטלה.\n` +
+      `לקביעת מועד חדש נשמח שתחזור/י אלינו — אפשר להשיב להודעה זו או לחייג למספר זה.\n\n` +
+      `בברכה,\n${orgName}`;
   const res = await sendMessage({
     channel: "whatsapp",
     to: task.lead.phone,
