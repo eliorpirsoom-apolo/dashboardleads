@@ -104,7 +104,13 @@ export async function scheduleMeetingLeadFlow(taskId: string): Promise<MeetingLe
 // בחן אם ללקוח אין סטטוס כזה. מריץ onLeadStatusChanged כדי שאוטומציות-סטטוס
 // והיסטוריית המלאי יפעלו כרגיל.
 // ---------------------------------------------------------------------------
-export async function moveLeadToMeetingStatus(leadId: string): Promise<boolean> {
+// מעביר ליד לסטטוס של הלקוח שמתאים ל-match (לפי שם). לא מזיז ליד שכבר נסגר
+// (עסקה/לא רלוונטי), נופל בחן אם אין סטטוס מתאים, ומריץ onLeadStatusChanged.
+async function moveLeadToStatusByName(
+  leadId: string,
+  match: (name: string) => boolean,
+  actorName: string
+): Promise<boolean> {
   const lead = await prisma.lead.findUnique({
     where: { id: leadId },
     select: { id: true, clientId: true, statusId: true },
@@ -123,15 +129,31 @@ export async function moveLeadToMeetingStatus(leadId: string): Promise<boolean> 
     where: { clientId: lead.clientId },
     select: { id: true, name: true },
   });
-  const target =
-    statuses.find((s) => s.name === "נקבעה פגישה") ??
-    statuses.find((s) => s.name.includes("פגישה"));
+  const target = statuses.find((s) => match(s.name));
   if (!target || target.id === lead.statusId) return false;
 
   const prev = lead.statusId;
   await prisma.lead.update({ where: { id: lead.id }, data: { statusId: target.id } });
-  await onLeadStatusChanged(lead.id, prev, target.id, "מערכת — נקבעה פגישה").catch(() => {});
+  await onLeadStatusChanged(lead.id, prev, target.id, actorName).catch(() => {});
   return true;
+}
+
+// בקביעת פגישה → "נקבעה פגישה".
+export async function moveLeadToMeetingStatus(leadId: string): Promise<boolean> {
+  return moveLeadToStatusByName(
+    leadId,
+    (n) => n === "נקבעה פגישה" || n.includes("פגישה"),
+    "מערכת — נקבעה פגישה"
+  );
+}
+
+// בביטול פגישה → "לחזור בהמשך".
+export async function moveLeadAfterMeetingCancel(leadId: string): Promise<boolean> {
+  return moveLeadToStatusByName(
+    leadId,
+    (n) => n === "לחזור בהמשך" || n.includes("לחזור"),
+    "מערכת — פגישה בוטלה"
+  );
 }
 
 // ---------------------------------------------------------------------------
