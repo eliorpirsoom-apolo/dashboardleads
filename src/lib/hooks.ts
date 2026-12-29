@@ -244,6 +244,12 @@ export async function onLeadCreated(leadId: string): Promise<void> {
   await sendLeadToMarketer(leadId).catch((e) => console.error("[lead-marketer-wa]", e));
   // שיגור החוצה למערכות חיצוניות (GHL / CRM אחר) — לא-חוסם.
   await forwardLeadOutbound(leadId).catch((e) => console.error("[lead-forward]", e));
+  // 📞 שיחה נכנסת שלא נענתה → מענה אוטומטי "סליחה, נחזור אליך" (אם מופעל
+  // בפרויקט). dedup לפי noAnswerReplyAt מונע כפילות מול הטריגר הידני.
+  if (lead.kind === "call" && lead.callStatus === "לא נענתה") {
+    const { maybeAutoReplyUnanswered } = await import("./leadAlerts");
+    await maybeAutoReplyUnanswered(leadId).catch((e) => console.error("[no-answer-auto]", e));
+  }
 }
 
 async function fireAutomations(
