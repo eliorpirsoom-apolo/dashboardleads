@@ -3,6 +3,7 @@ import { getTaskAgentConfig } from "./taskAgent";
 import { sendMessage } from "./messaging";
 import { formatDateTime } from "./format";
 import { ilDateAtHour } from "./time";
+import { onLeadStatusChanged } from "./hooks";
 
 // ---------------------------------------------------------------------------
 // פלואו פגישה עם ליד — נקרא מיצירת פגישה (Task type=meeting המקושרת לליד):
@@ -78,4 +79,76 @@ export async function scheduleMeetingLeadFlow(taskId: string): Promise<MeetingLe
   }
 
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// שינוי סטטוס אוטומטי כשנקבעת פגישה: מעביר את הליד לסטטוס "נקבעה פגישה" של
+// הלקוח (ברירת מחדל שנזרעת לכל לקוח). בלתי-תלוי במתג פלואו-הפגישה — קורה תמיד
+// כשנוצרת פגישה המקושרת לליד. לא מזיז ליד שכבר נסגר (עסקה/לא רלוונטי), ונופל
+// בחן אם ללקוח אין סטטוס כזה. מריץ onLeadStatusChanged כדי שאוטומציות-סטטוס
+// והיסטוריית המלאי יפעלו כרגיל.
+// ---------------------------------------------------------------------------
+export async function moveLeadToMeetingStatus(leadId: string): Promise<boolean> {
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    select: { id: true, clientId: true, statusId: true },
+  });
+  if (!lead) return false;
+
+  if (lead.statusId) {
+    const cur = await prisma.leadStatus.findUnique({
+      where: { id: lead.statusId },
+      select: { systemKind: true },
+    });
+    if (cur && (cur.systemKind === "won" || cur.systemKind === "lost")) return false;
+  }
+
+  const statuses = await prisma.leadStatus.findMany({
+    where: { clientId: lead.clientId },
+    select: { id: true, name: true },
+  });
+  const target =
+    statuses.find((s) => s.name === "נקבעה פגישה") ??
+    statuses.find((s) => s.name.includes("פגישה"));
+  if (!target || target.id === lead.statusId) return false;
+
+  const prev = lead.statusId;
+  await prisma.lead.update({ where: { id: lead.id }, data: { statusId: target.id } });
+  await onLeadStatusChanged(lead.id, prev, target.id, "מערכת — נקבעה פגישה").catch(() => {});
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// הודעת ביטול פגישה לליד: נשלחת מהמופע של הלקוח/פרויקט (viaClientWa) כשפגישה
+// המקושרת לליד מבוטלת/נמחקת. מבקשת מהליד לחזור אלינו לתיאום מועד חדש.
+// best-effort — מגודר אצל הקורא; לא יפיל את ביטול הפגישה.
+// ---------------------------------------------------------------------------
+export async function notifyLeadMeetingCanceled(taskId: string): Promise<boolean> {
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    include: {
+      lead: { select: { fullName: true, phone: true, projectId: true } },
+      client: { select: { name: true } },
+    },
+  });
+  if (!task || task.type !== "meeting" || !task.leadId || !task.lead?.phone) return false;
+
+  const orgName = task.client?.name ?? "אפולו פרסום";
+  const body =
+    `שלום${task.lead.fullName ? ` ${task.lead.fullName}` : ""} 👋\n\n` +
+    `הפגישה שנקבעה בוטלה.\n` +
+    `לקביעת מועד חדש נשמח שתחזור/י אלינו — אפשר להשיב להודעה זו או לחייג למספר זה.\n\n` +
+    `בברכה,\n${orgName}`;
+  const res = await sendMessage({
+    channel: "whatsapp",
+    to: task.lead.phone,
+    subject: "ביטול פגישה",
+    body,
+    kind: "automation",
+    clientId: task.clientId,
+    leadId: task.leadId,
+    projectId: task.lead.projectId,
+    viaClientWa: true,
+  }).catch(() => null);
+  return !!(res && (res.status === "sent" || res.status === "skipped"));
 }
