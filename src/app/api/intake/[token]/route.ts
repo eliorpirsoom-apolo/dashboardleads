@@ -9,7 +9,6 @@ import {
   ExternalIdConflict,
 } from "@/lib/leads";
 import { onLeadCreated, notifyRepeatInquiry } from "@/lib/hooks";
-import { maybeAutoReplyUnanswered } from "@/lib/leadAlerts";
 import { rateLimit } from "@/lib/rateLimit";
 import { recordActivity, pickAutoAssignee } from "@/lib/leadActivity";
 import { sendMessage } from "@/lib/messaging";
@@ -364,11 +363,6 @@ export async function POST(
           where: { id: source.id },
           data: { lastSeenAt: new Date() },
         });
-        // 📞 וובהוק מאוחר שקבע "לא נענתה" (מענה לא הושלם בשיחה) → מענה אוטומטי
-        // "סליחה, נחזור אליך". dedup לפי noAnswerReplyAt מונע כפילות.
-        if (statusVal === "לא נענתה") {
-          await maybeAutoReplyUnanswered(existing.id).catch(() => {});
-        }
         return NextResponse.json({ ok: true, updated: true, leadId: existing.id });
       }
     }
