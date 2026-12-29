@@ -1156,6 +1156,9 @@ model ProjectWhatsapp {
   // מענה אוטומטי כשמשווק מסמן "אין מענה" — נשלח לליד עצמו, פעם אחת לליד.
   noAnswerEnabled Boolean  @default(false)
   noAnswerText    String? // תבנית הודעה עם {{name}} / {{project}}
+  // 🗓️ מספר חיצוני (איש שטח) שמקבל כל בוקר וואטסאפ עם פגישות היום של הפרויקט
+  // (שמות+טלפונים). ריק = לא נשלח. לא חייב להיות משתמש במערכת.
+  meetingDigestPhone String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
