@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handle, requireUser, readJson, ApiError } from "@/lib/api";
 import { syncTaskEvent, deleteTaskEvent } from "@/lib/gcal";
+import { notifyLeadMeetingCanceled } from "@/lib/meetingLeadFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,13 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   const dueAt = body.dueAt ? new Date(body.dueAt) : undefined;
   if (dueAt && isNaN(dueAt.getTime())) throw new ApiError(400, "מועד לא תקין");
 
+  // ביטול פגישה המקושרת לליד → הודעת ביטול לליד + ניקוי תזכורות ממתינות.
+  const isMeetingCancel =
+    body.status === "canceled" &&
+    task.status !== "canceled" &&
+    task.type === "meeting" &&
+    !!task.leadId;
+
   // תיקון שיוך לקוח — צד משרד בלבד; ליד מקושר שלא שייך ללקוח החדש מנותק.
   let clientChange: { clientId: string | null; leadId?: null } | undefined;
   if (body.clientId !== undefined && body.clientId !== task.clientId) {
@@ -76,6 +84,11 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
           body.status === "done" ? new Date() : body.status === "open" || body.status === "in_progress" ? null : undefined,
       },
     });
+
+    // ביטול פגישה → למחוק תזכורות ממתינות (יום-לפני/יום-הפגישה לליד + תזכורות משימה).
+    if (body.status === "canceled") {
+      await tx.reminder.deleteMany({ where: { taskId: task.id, status: "pending" } });
+    }
 
     // Replace pending reminder if requested (or when due date moved).
     if (body.reminder !== undefined) {
@@ -113,11 +126,20 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   // דו-כיווני: עדכון/מחיקת האירוע המקושר ביומן Google.
   await syncTaskEvent(task.id);
 
+  // הודעת ביטול לליד — best-effort, אחרי שהביטול נשמר.
+  if (isMeetingCancel) {
+    await notifyLeadMeetingCanceled(task.id).catch(() => {});
+  }
+
   return NextResponse.json({ task: updated });
 });
 
 export const DELETE = handle(async (_req, { params }: { params: { id: string } }) => {
   const { task } = await scopedTask(params.id);
+  // מחיקת פגישה המקושרת לליד → הודעת ביטול לליד לפני המחיקה (צריך את פרטי הליד).
+  if (task.type === "meeting" && task.leadId && task.status !== "canceled") {
+    await notifyLeadMeetingCanceled(task.id).catch(() => {});
+  }
   await prisma.task.delete({ where: { id: task.id } });
   await deleteTaskEvent(task);
   return NextResponse.json({ ok: true });

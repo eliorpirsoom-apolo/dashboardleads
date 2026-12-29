@@ -8,7 +8,7 @@ import { createTaskEvent } from "@/lib/gcal";
 import { getTaskAgentConfig } from "@/lib/taskAgent";
 import { sendWhatsappToChat } from "@/lib/whatsapp";
 import { formatDateTime } from "@/lib/format";
-import { scheduleMeetingLeadFlow } from "@/lib/meetingLeadFlow";
+import { scheduleMeetingLeadFlow, moveLeadToMeetingStatus } from "@/lib/meetingLeadFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -239,6 +239,8 @@ export const POST = handle(async (req) => {
   // best-effort: לא מפיל את יצירת הפגישה אם השליחה/התזמון נכשל.
   if (task.type === "meeting" && task.leadId) {
     await scheduleMeetingLeadFlow(task.id).catch(() => {});
+    // שינוי סטטוס אוטומטי → "נקבעה פגישה" (אין צורך לשנות ידנית בלוח הלידים).
+    await moveLeadToMeetingStatus(task.leadId).catch(() => {});
   }
 
   return NextResponse.json({ task }, { status: 201 });
