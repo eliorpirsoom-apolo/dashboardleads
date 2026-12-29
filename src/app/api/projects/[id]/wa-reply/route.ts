@@ -34,6 +34,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
       waLastError: row?.waLastError || null,
       noAnswerEnabled: row?.noAnswerEnabled ?? false,
       noAnswerText: row?.noAnswerText || "",
+      meetingDigestPhone: row?.meetingDigestPhone || "",
     },
     defaultText: DEFAULT_NO_ANSWER_TEXT,
     clientHasInstance,
@@ -43,6 +44,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
 const PatchBody = z.object({
   noAnswerEnabled: z.boolean().optional(),
   noAnswerText: z.string().max(2000).nullable().optional(),
+  meetingDigestPhone: z.string().max(60).nullable().optional(),
 });
 
 // PATCH — שמירת הגדרת המענה האוטומטי (מתג + נוסח ההודעה). מנהל בלבד.
@@ -53,6 +55,7 @@ export const PATCH = handle(async (req, { params }: { params: { id: string } }) 
   const data: Record<string, unknown> = {};
   if (b.noAnswerEnabled !== undefined) data.noAnswerEnabled = b.noAnswerEnabled;
   if (b.noAnswerText !== undefined) data.noAnswerText = b.noAnswerText?.trim() || null;
+  if (b.meetingDigestPhone !== undefined) data.meetingDigestPhone = b.meetingDigestPhone?.trim() || null;
   const row = await prisma.projectWhatsapp.upsert({
     where: { projectId: project.id },
     create: { projectId: project.id, ...data },

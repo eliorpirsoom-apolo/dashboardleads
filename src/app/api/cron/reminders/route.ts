@@ -257,11 +257,12 @@ export async function GET(req: Request) {
 
   // ☀️ תקציר בוקר למשווקים (צד לקוח) — 08:30-09:30, פעם ביום, רק כשיש עבודה.
   let agentDigests = 0;
+  let fieldDigests = 0;
   try {
-    const { sendAgentMorningDigests } = await import("@/lib/agentDigest");
-    agentDigests = await sendAgentMorningDigests(
-      new URL(req.url).searchParams.get("agentDigest") === "force"
-    );
+    const { sendAgentMorningDigests, sendFieldAgentMeetingDigests } = await import("@/lib/agentDigest");
+    const force = new URL(req.url).searchParams.get("agentDigest") === "force";
+    agentDigests = await sendAgentMorningDigests(force);
+    fieldDigests = await sendFieldAgentMeetingDigests(force);
   } catch (err) {
     console.error("[agent-digest]", err);
   }
@@ -307,6 +308,7 @@ export async function GET(req: Request) {
     leadSla,
     shootReminders,
     agentDigests,
+    fieldDigests,
     billing,
     broadcast,
     projectReports,

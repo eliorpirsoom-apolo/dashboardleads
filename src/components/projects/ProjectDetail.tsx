@@ -802,6 +802,7 @@ interface WaReplyCfg {
   waLastError: string | null;
   noAnswerEnabled: boolean;
   noAnswerText: string;
+  meetingDigestPhone: string;
 }
 
 function ProjectWaReplyCard({ projectId }: { projectId: string }) {
@@ -846,7 +847,11 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
     try {
       await api(`/api/projects/${projectId}/wa-reply`, {
         method: "PATCH",
-        json: { noAnswerEnabled: cfg.noAnswerEnabled, noAnswerText: cfg.noAnswerText },
+        json: {
+          noAnswerEnabled: cfg.noAnswerEnabled,
+          noAnswerText: cfg.noAnswerText,
+          meetingDigestPhone: cfg.meetingDigestPhone,
+        },
       });
       setMsg("נשמר ✓");
       load();
@@ -1008,6 +1013,21 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
               />
             </Field>
             <p className="mt-1 text-[11px] text-slate-400">ריק = נוסח ברירת המחדל.</p>
+          </div>
+
+          {/* איש שטח — תקציר פגישות יומי */}
+          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <Field label="🗓️ איש שטח — מספר לתקציר פגישות יומי">
+              <Input
+                dir="ltr"
+                value={cfg.meetingDigestPhone}
+                onChange={(e) => upd({ meetingDigestPhone: e.target.value })}
+                placeholder="0501234567"
+              />
+            </Field>
+            <p className="mt-1 text-[11px] text-slate-400">
+              כל בוקר (08:30-09:30) יישלח למספר זה וואטסאפ עם פגישות היום של הפרויקט (שמות+טלפונים). ריק = כבוי. לא חייב להיות משתמש במערכת.
+            </p>
           </div>
 
           {cfg.noAnswerEnabled && !senderReady ? (
