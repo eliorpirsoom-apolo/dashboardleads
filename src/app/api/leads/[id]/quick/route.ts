@@ -59,12 +59,37 @@ export const POST = handle(async (req, { params }: { params: { id: string } }) =
       note: "☎️ חייגתי — אין מענה",
     });
     await markLeadHandled(lead.id); // ניסיון חיוג = הליד טופל (עוצר את טיימר המענה)
-    // מענה אוטומטי לליד (פעם אחת לליד) — לא מפיל את הפעולה אם השליחה נכשלת.
+
+    // מעבר אוטומטי לסטטוס "לא ענה — נשלח וואטסאפ אוטומטי" (אם הוגדר ללקוח).
+    // מעבר הסטטוס מפעיל את אוטומציית הוואטסאפ ללא-ענה — ומכאן יוצאת *שליחה אחת
+    // ויחידה*. אם אין סטטוס ייעודי ללקוח — נפילה למנגנון הישיר כדי לא לאבד את
+    // ההודעה. לא נוגעים בליד שכבר נסגר (עסקה/לא רלוונטי). מגודר שלא יפיל את הפעולה.
     try {
-      const { maybeAutoReplyUnanswered } = await import("@/lib/leadAlerts");
-      await maybeAutoReplyUnanswered(lead.id);
+      const { NO_ANSWER_STATUS_NAME } = await import("@/lib/wa/instances");
+      const noAns = await prisma.leadStatus.findUnique({
+        where: { clientId_name: { clientId: lead.clientId, name: NO_ANSWER_STATUS_NAME } },
+        select: { id: true },
+      });
+      if (!noAns) {
+        // אין סטטוס ייעודי ללקוח — שליחה ישירה (התנהגות קודמת, פעם אחת לליד).
+        const { maybeAutoReplyUnanswered } = await import("@/lib/leadAlerts");
+        await maybeAutoReplyUnanswered(lead.id);
+      } else if (lead.statusId !== noAns.id) {
+        const cur = lead.statusId
+          ? await prisma.leadStatus.findUnique({
+              where: { id: lead.statusId },
+              select: { systemKind: true },
+            })
+          : null;
+        if (cur?.systemKind !== "won" && cur?.systemKind !== "lost") {
+          await prisma.lead.update({ where: { id: lead.id }, data: { statusId: noAns.id } });
+          const { onLeadStatusChanged } = await import("@/lib/hooks");
+          await onLeadStatusChanged(lead.id, lead.statusId, noAns.id, user.name);
+        }
+      }
+      // כבר בסטטוס לא-ענה → לא שולחים שוב (קירור האוטומציה ממילא חוסם כפילות).
     } catch (e) {
-      console.error("[no-answer-reply]", e);
+      console.error("[no-answer-flow]", e);
     }
   } else {
     await recordActivity(lead.id, user.name, "call_attempt", {
