@@ -800,32 +800,26 @@ interface WaReplyCfg {
   waInstanceId: string;
   waStatus: string;
   waLastError: string | null;
-  noAnswerEnabled: boolean;
-  noAnswerText: string;
   meetingDigestPhone: string;
 }
 
 function ProjectWaReplyCard({ projectId }: { projectId: string }) {
   const [collapsed, toggleCollapse] = useCollapse(`project-wareply-${projectId}`);
   const [cfg, setCfg] = useState<WaReplyCfg | null>(null);
-  const [defaultText, setDefaultText] = useState("");
   const [clientHasInstance, setClientHasInstance] = useState(false);
   const [idInstance, setIdInstance] = useState("");
   const [apiToken, setApiToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [testTo, setTestTo] = useState("");
-  const [testBusy, setTestBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const d = await api<{ config: WaReplyCfg; defaultText: string; clientHasInstance: boolean }>(
+      const d = await api<{ config: WaReplyCfg; clientHasInstance: boolean }>(
         `/api/projects/${projectId}/wa-reply`
       );
       setCfg(d.config);
-      setDefaultText(d.defaultText);
       setClientHasInstance(d.clientHasInstance);
     } catch (e: any) {
       setErr(e.message);
@@ -847,11 +841,7 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
     try {
       await api(`/api/projects/${projectId}/wa-reply`, {
         method: "PATCH",
-        json: {
-          noAnswerEnabled: cfg.noAnswerEnabled,
-          noAnswerText: cfg.noAnswerText,
-          meetingDigestPhone: cfg.meetingDigestPhone,
-        },
+        json: { meetingDigestPhone: cfg.meetingDigestPhone },
       });
       setMsg("נשמר ✓");
       load();
@@ -898,31 +888,12 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
     }
   }
 
-  async function sendTest() {
-    if (!testTo.trim()) return;
-    setTestBusy(true);
-    setErr("");
-    setMsg("");
-    try {
-      await api(`/api/projects/${projectId}/wa-reply`, {
-        method: "POST",
-        json: { action: "test", to: testTo.trim() },
-      });
-      setMsg("הודעת בדיקה נשלחה ✓");
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setTestBusy(false);
-    }
-  }
-
   const connected = cfg?.waStatus === "connected";
-  const senderReady = connected || clientHasInstance;
 
   return (
     <Card>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <h3 className="text-base font-bold text-slate-800">📵 מענה אוטומטי לליד שלא נענה</h3>
+        <h3 className="text-base font-bold text-slate-800">📱 וואטסאפ של הפרויקט</h3>
         <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
       </div>
       {collapsed ? null : !cfg ? (
@@ -930,8 +901,8 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
       ) : (
         <>
           <p className="mb-3 text-xs text-slate-500">
-            כשמשווק מסמן ״אין מענה״ על ליד, נשלחת וואטסאפ אחת לליד עצמו (פעם אחת לליד) —
-            מהמספר הייעודי של הפרויקט. משתנים: {"{{name}}"} = שם הליד, {"{{project}}"} = שם הפרויקט.
+            מופע הוואטסאפ שממנו יוצאות ההודעות ללידים של הפרויקט, ותקציר הפגישות היומי לאיש השטח.
+            הודעת ״אין מענה״ מנוהלת כעת באוטומציות הלקוח (״מענה אוטומטי — לא ענה״).
           </p>
 
           {/* מצב מופע הוואטסאפ של הפרויקט (השולח) */}
@@ -967,7 +938,7 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
                 </div>
                 {clientHasInstance ? (
                   <p className="mt-2 text-[11px] text-slate-500">
-                    אין מופע לפרויקט — אם המתג יופעל, ההודעה תצא ממופע הוואטסאפ של הלקוח (נפילה).
+                    אין מופע לפרויקט — ההודעות ללידים יצאו ממופע הוואטסאפ של הלקוח (נפילה).
                   </p>
                 ) : (
                   <p className="mt-2 text-[11px] text-amber-600">
@@ -981,38 +952,6 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
                 ) : null}
               </>
             )}
-          </div>
-
-          {/* מתג הפעלה */}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-            <div>
-              <p className="text-sm font-medium text-slate-700">הפעלת מענה אוטומטי</p>
-              <p className="text-[11px] text-slate-500">שליחה אוטומטית לליד בלחיצת ״אין מענה״.</p>
-            </div>
-            <button
-              onClick={() => upd({ noAnswerEnabled: !cfg.noAnswerEnabled })}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition ${cfg.noAnswerEnabled ? "bg-cyan-500" : "bg-slate-300"}`}
-              title={cfg.noAnswerEnabled ? "כיבוי" : "הפעלה"}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cfg.noAnswerEnabled ? "right-0.5" : "right-[22px]"}`}
-              />
-            </button>
-          </div>
-
-          {/* נוסח ההודעה */}
-          <div className="mt-3">
-            <Field label="נוסח ההודעה">
-              <textarea
-                dir="rtl"
-                rows={3}
-                value={cfg.noAnswerText}
-                onChange={(e) => upd({ noAnswerText: e.target.value })}
-                placeholder={defaultText}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-cyan-500 focus:outline-none"
-              />
-            </Field>
-            <p className="mt-1 text-[11px] text-slate-400">ריק = נוסח ברירת המחדל.</p>
           </div>
 
           {/* איש שטח — תקציר פגישות יומי */}
@@ -1030,35 +969,10 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
             </p>
           </div>
 
-          {cfg.noAnswerEnabled && !senderReady ? (
-            <p className="mt-2 text-[11px] font-medium text-amber-600">
-              ⚠️ המתג דלוק אך אין מופע וואטסאפ מחובר — חברו מופע כדי שההודעות יישלחו.
-            </p>
-          ) : null}
-
-          <div className="mt-4 flex flex-wrap items-end gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={busy} onClick={save}>
               {busy ? "שומר…" : "שמירה"}
             </Button>
-            {senderReady ? (
-              <>
-                <div className="w-44">
-                  <Field label="בדיקה — שלח למספר">
-                    <Input dir="ltr" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="0501234567" />
-                  </Field>
-                </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={testBusy || !testTo.trim()}
-                  onClick={sendTest}
-                  title="שליחת הודעת בדיקה בנוסח המוגדר"
-                >
-                  <Icon name="whatsapp" className="h-4 w-4" />
-                  {testBusy ? "שולח…" : "שלח בדיקה"}
-                </Button>
-              </>
-            ) : null}
             {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
             {err ? <span className="text-xs text-red-600">{err}</span> : null}
           </div>
