@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { handle, readJson, ApiError } from "@/lib/api";
 import { requireManager } from "@/lib/permissions";
 import { sendWhatsappRaw } from "@/lib/whatsapp";
-import { resolveWaInstance, clientWaCreds, getInstanceSettings, applyStandardWebhook, putWaInstance, disconnectWaInstance } from "@/lib/wa/instances";
+import { resolveWaInstance, clientWaCreds, getInstanceSettings, applyStandardWebhook, putWaInstance, disconnectWaInstance, NO_ANSWER_STATUS_NAME } from "@/lib/wa/instances";
 import { renderTemplate } from "@/lib/messaging";
 import { DEFAULT_NO_ANSWER_TEXT } from "@/lib/leadAlerts";
 
@@ -27,6 +27,12 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
   const project = await loadProject(params.id);
   const row = await prisma.projectWhatsapp.findUnique({ where: { projectId: project.id } });
   const clientHasInstance = Boolean(await clientWaCreds(project.clientId));
+  // אותו תנאי בדיוק כמו בכפתור ״אין מענה״ (leads/[id]/quick): אם ללקוח יש את הסטטוס האוטומטי —
+  // הכפתור מעביר סטטוס והאוטומציה שולחת, והמתג/נוסח של הכרטיס אינם בשימוש.
+  const noAnswerStatus = await prisma.leadStatus.findUnique({
+    where: { clientId_name: { clientId: project.clientId, name: NO_ANSWER_STATUS_NAME } },
+    select: { id: true },
+  });
   return NextResponse.json({
     config: {
       waInstanceId: row?.waInstanceId || "",
@@ -38,6 +44,7 @@ export const GET = handle(async (_req, { params }: { params: { id: string } }) =
     },
     defaultText: DEFAULT_NO_ANSWER_TEXT,
     clientHasInstance,
+    noAnswerViaAutomation: Boolean(noAnswerStatus),
   });
 });
 
