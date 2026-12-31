@@ -166,6 +166,7 @@ export default function ProjectDetail({
 
       {/* מענה אוטומטי לליד שלא נענה — וואטסאפ לליד מהמספר של הפרויקט */}
       <ProjectWaReplyCard projectId={project.id} />
+      <ProjectFieldDigestCard projectId={project.id} />
 
       {/* בוט מכירות AI (וואטסאפ) — כבוי/יבש כברירת מחדל */}
       <ProjectSalesBotCard projectId={project.id} />
@@ -855,14 +856,7 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
     try {
       await api(`/api/projects/${projectId}/wa-reply`, {
         method: "PATCH",
-        // כשהאוטומציה מנהלת את ״אין מענה״ — לא נוגעים בשדות המנגנון הישן.
-        json: viaAutomation
-          ? { meetingDigestPhone: cfg.meetingDigestPhone }
-          : {
-              noAnswerEnabled: cfg.noAnswerEnabled,
-              noAnswerText: cfg.noAnswerText,
-              meetingDigestPhone: cfg.meetingDigestPhone,
-            },
+        json: { noAnswerEnabled: cfg.noAnswerEnabled, noAnswerText: cfg.noAnswerText },
       });
       setMsg("נשמר ✓");
       load();
@@ -942,7 +936,7 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
         <>
           {viaAutomation ? (
             <p className="mb-3 text-xs text-slate-500">
-              מופע הוואטסאפ שממנו יוצאות ההודעות ללידים של הפרויקט, ותקציר הפגישות היומי לאיש השטח.
+              מופע הוואטסאפ שממנו יוצאות ההודעות ללידים של הפרויקט.
               הודעת ״אין מענה״ מנוהלת באוטומציות הלקוח (״מענה אוטומטי — לא ענה״) — שם עורכים את הנוסח ומפעילים/מכבים.
             </p>
           ) : (
@@ -1037,21 +1031,6 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
             </>
           )}
 
-          {/* איש שטח — תקציר פגישות יומי */}
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-            <Field label="🗓️ איש שטח — מספר לתקציר פגישות יומי">
-              <Input
-                dir="ltr"
-                value={cfg.meetingDigestPhone}
-                onChange={(e) => upd({ meetingDigestPhone: e.target.value })}
-                placeholder="0501234567"
-              />
-            </Field>
-            <p className="mt-1 text-[11px] text-slate-400">
-              כל בוקר (08:30-09:30) יישלח למספר זה וואטסאפ עם פגישות היום של הפרויקט (שמות+טלפונים). ריק = כבוי. לא חייב להיות משתמש במערכת.
-            </p>
-          </div>
-
           {!viaAutomation && cfg.noAnswerEnabled && !senderReady ? (
             <p className="mt-2 text-[11px] font-medium text-amber-600">
               ⚠️ המתג דלוק אך אין מופע וואטסאפ מחובר — חברו מופע כדי שההודעות יישלחו.
@@ -1059,9 +1038,12 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
           ) : null}
 
           <div className="mt-4 flex flex-wrap items-end gap-2">
-            <Button size="sm" disabled={busy} onClick={save}>
-              {busy ? "שומר…" : "שמירה"}
-            </Button>
+            {/* כשהאוטומציה מנהלת את ״אין מענה״ אין בכרטיס שדות לשמירה — חיבור/ניתוק נשמרים מיד. */}
+            {viaAutomation ? null : (
+              <Button size="sm" disabled={busy} onClick={save}>
+                {busy ? "שומר…" : "שמירה"}
+              </Button>
+            )}
             {!viaAutomation && senderReady ? (
               <>
                 <div className="w-44">
@@ -1084,6 +1066,79 @@ function ProjectWaReplyCard({ projectId }: { projectId: string }) {
             {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
             {err ? <span className="text-xs text-red-600">{err}</span> : null}
           </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// איש שטח — מספר חיצוני שמקבל כל בוקר וואטסאפ עם פגישות היום של הפרויקט.
+// כרטיס נפרד מכרטיס הוואטסאפ: ההודעה יוצאת מהמספר הסוכנותי ואינה תלויה במופע הפרויקט.
+function ProjectFieldDigestCard({ projectId }: { projectId: string }) {
+  const [collapsed, toggleCollapse] = useCollapse(`project-fielddigest-${projectId}`);
+  const [phone, setPhone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<{ config: { meetingDigestPhone: string } }>(`/api/projects/${projectId}/wa-reply`);
+      setPhone(d.config.meetingDigestPhone || "");
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  }, [projectId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function save() {
+    if (phone === null) return;
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      await api(`/api/projects/${projectId}/wa-reply`, {
+        method: "PATCH",
+        json: { meetingDigestPhone: phone },
+      });
+      setMsg("נשמר ✓");
+      load();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-slate-800">🗓️ איש שטח — תקציר פגישות יומי</h3>
+        <CollapseBtn collapsed={collapsed} onClick={toggleCollapse} />
+      </div>
+      {collapsed ? null : phone === null ? (
+        <p className="text-xs text-slate-400">{err || "טוען…"}</p>
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-slate-500">
+            כל בוקר (08:30-09:30) יישלח למספר זה וואטסאפ עם פגישות היום של הפרויקט (שמות+טלפונים).
+            ההודעה יוצאת ממספר הסוכנות. לא חייב להיות משתמש במערכת.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-56">
+              <Field label="מספר וואטסאפ של איש השטח">
+                <Input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0501234567" />
+              </Field>
+            </div>
+            <Button size="sm" disabled={busy} onClick={save}>
+              {busy ? "שומר…" : "שמירה"}
+            </Button>
+            {msg ? <span className="text-xs text-emerald-600">{msg}</span> : null}
+            {err ? <span className="text-xs text-red-600">{err}</span> : null}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-400">ריק = כבוי.</p>
         </>
       )}
     </Card>
